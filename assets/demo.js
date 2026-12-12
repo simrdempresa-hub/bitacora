@@ -1,0 +1,246 @@
+/* Datos de ejemplo para probar la bitácora sin el motor. Solo se carga con ?demo=1.
+   Imita el contrato de E:\SPEC.md (rutas /api/...). Nada de esto sale a internet. */
+'use strict';
+(() => {
+  // Generador pseudoaleatorio con semilla (resultados estables entre recargas)
+  let semilla = 20261212;
+  const rnd = () => { semilla = (semilla * 1664525 + 1013904223) % 4294967296; return semilla / 4294967296; };
+  const ent = (a, b) => Math.floor(a + rnd() * (b - a + 1));
+  const elegir = (arr) => arr[Math.floor(rnd() * arr.length)];
+
+  const BASES = [
+    ['Masajeador de cuello eléctrico', '💆', 'Salud y belleza'], ['Pistola de masaje muscular', '🔫', 'Salud y belleza'],
+    ['Lámpara de luna 3D', '🌕', 'Hogar'], ['Cepillo alisador 3 en 1', '💇', 'Salud y belleza'],
+    ['Organizador de maquillaje giratorio', '💄', 'Hogar'], ['Mini proyector portátil', '📽️', 'Tecnología'],
+    ['Humidificador volcán', '🌋', 'Hogar'], ['Faja reductora colombiana', '🩱', 'Moda'],
+    ['Audífonos inalámbricos bluetooth', '🎧', 'Tecnología'], ['Corrector de postura', '🧍', 'Salud y belleza'],
+    ['Botella motivacional 2 litros', '🧴', 'Deportes'], ['Rodillo facial de jade', '🟢', 'Salud y belleza'],
+    ['Cámara de seguridad wifi 360', '📷', 'Tecnología'], ['Freidora de aire 5 L', '🍟', 'Cocina'],
+    ['Reloj inteligente deportivo', '⌚', 'Tecnología'], ['Aspiradora portátil para carro', '🚗', 'Herramientas'],
+    ['Kit de uñas acrílicas', '💅', 'Salud y belleza'], ['Soporte de celular para carro', '📱', 'Tecnología'],
+    ['Cojín ortopédico lumbar', '🛋️', 'Hogar'], ['Termo inteligente con temperatura', '🌡️', 'Cocina'],
+    ['Juguete mordedor para perro', '🐶', 'Mascotas'], ['Set de cuchillos de cocina', '🔪', 'Cocina'],
+    ['Lonchera eléctrica', '🍱', 'Cocina'], ['Tapete de yoga antideslizante', '🧘', 'Deportes'],
+    ['Peluche de aguacate', '🥑', 'Juguetería'], ['Bloques magnéticos para niños', '🧲', 'Juguetería'],
+    ['Taladro inalámbrico 21 V', '🛠️', 'Herramientas'], ['Gel lubricante íntimo', '💗', 'Sex Shop'],
+    ['Mopa giratoria 360', '🧹', 'Hogar'], ['Bomba de leche eléctrica', '🍼', 'Bebé'],
+  ];
+  const ERRATAS = { 'Masajeador de cuello eléctrico': 'Masajeadro cuello electrico', 'Audífonos inalámbricos bluetooth': 'Audifonos inalanbricos', 'Mopa giratoria 360': 'Trapero giratorio 360' };
+  const COLORES = ['#fde68a', '#bfdbfe', '#fecaca', '#bbf7d0', '#ddd6fe', '#fbcfe8', '#c7d2fe', '#fed7aa'];
+  const foto = (emoji, color, variante = 0) => 'data:image/svg+xml,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="${color}"/>` +
+    `<circle cx="${100 + variante * 18}" cy="${100 - variante * 10}" r="${70 - variante * 6}" fill="#ffffff" opacity=".55"/>` +
+    `<text x="100" y="128" font-size="84" text-anchor="middle">${emoji}</text></svg>`);
+
+  const HOY = new Date();
+  const diaStr = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(d);
+  const haceDias = (n) => new Date(HOY.getTime() - n * 86400000);
+
+  // Proveedores
+  const PROVS = Array.from({ length: 42 }, (_, i) => ({ id: 325600 + i * 17, insignia: null, nombre: null }));
+  PROVS[0].insignia = 'premium'; PROVS[0].nombre = 'Importadora La 14';
+  PROVS[1].insignia = 'verificado'; PROVS[2].insignia = 'exclusivo'; PROVS[2].nombre = 'Exclusivos Medellín';
+  PROVS[5].insignia = 'premium'; PROVS[8].insignia = 'verificado';
+  const insigniaDe = (pid) => (PROVS.find((p) => p.id === pid) || {}).insignia || null;
+
+  // Productos
+  const PRODS = [];
+  let id = 2260000;
+  BASES.forEach(([nombre, emoji, cat], bi) => {
+    const copias = ent(1, 7); // cuántos proveedores venden la misma foto
+    const costoBase = ent(99, 899) * 100;
+    for (let c = 0; c < copias; c++) {
+      id += ent(37, 400);
+      const prov = elegir(PROVS).id;
+      const costo = Math.round((costoBase * (0.9 + rnd() * 0.25)) / 100) * 100;
+      const variantes = Array.from({ length: ent(1, 4) }, (_, vi) => ({
+        id: id * 10 + vi, sku: String(ent(1000, 99999)).padStart(5, '0'), stock: ent(0, 400),
+        costo, sugerido: Math.round((costo * (1.8 + rnd() * 0.7)) / 1000) * 1000 - 100,
+        atributos: [{ nombre: 'COLOR', valor: elegir(['NEGRO', 'BLANCO', 'ROSADO', 'AZUL', 'VERDE']) }],
+      }));
+      const stock = variantes.reduce((a, v) => a + v.stock, 0) + (rnd() < 0.5 ? ent(0, 900) : 0);
+      const dias = ent(0, 7);
+      const historial = [];
+      let st = stock + ent(50, 600), co = costo + ent(-3, 6) * 500;
+      for (let d = 29; d >= 0; d--) {
+        historial.push({ dia: diaStr(haceDias(d)), stock: d === 0 ? stock : st, costo: d === 0 ? costo : co });
+        st = Math.max(stock, st - (rnd() < dias / 7 ? ent(0, 40) : ent(-10, 5)));
+        if (rnd() < 0.08) co = Math.max(costo, co - 500);
+      }
+      const primera = haceDias(rnd() < 0.12 ? rnd() * 2.5 : ent(5, 400));
+      const nombreFinal = c === 1 && ERRATAS[nombre] ? ERRATAS[nombre].toUpperCase() : (c % 2 ? nombre.toUpperCase() : nombre);
+      PRODS.push({
+        id, nombre: nombreFinal, sku: String(ent(1000, 99999)).padStart(5, '0'), costo,
+        sugerido: Math.max(...variantes.map((v) => v.sugerido)), stock, proveedor_id: prov,
+        categorias: [cat], imagen_url: foto(emoji, COLORES[bi % COLORES.length]),
+        galeria: [0, 1, 2].map((v) => foto(emoji, COLORES[(bi + v) % COLORES.length], v)),
+        n_variantes: variantes.length, variantes, historial, grupo: bi,
+        primera_vez: primera.toISOString(), es_nuevo: (HOY - primera) < 72 * 3600000,
+        mov7: dias * ent(3, 30), dias_bajando_7: dias,
+        cambio30: costo - historial[0].costo, cambio30_pct: Math.round(((costo - historial[0].costo) / historial[0].costo) * 1000) / 10,
+        anuncios_activos: rnd() < 0.3 ? ent(0, 25) : null,
+      });
+    }
+  });
+  // Proveedores por foto
+  for (const p of PRODS) {
+    const grupo = PRODS.filter((x) => x.grupo === p.grupo);
+    p.proveedores_foto = new Set(grupo.map((x) => x.proveedor_id)).size;
+    p.proveedores_estimado = p.grupo % 3 === 0;
+    p.score = Math.round((p.dias_bajando_7 >= 5 ? 50 : 0) + p.mov7 / 4 + (p.es_nuevo ? 15 : 0) + (p.sugerido / p.costo) * 5 - (p.cambio30 < 0 ? p.cambio30 / 500 : 0));
+  }
+
+  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const SIN = { masajeadora: 'masajeador', relajante: 'masajeador', trapeador: 'trapero', mopa: 'trapero', audifonos: 'audifonos', reloj: 'reloj', smartwatch: 'reloj' };
+  function lev(a, b) {
+    if (Math.abs(a.length - b.length) > 2) return 9;
+    const m = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) m[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) m[i][j] = Math.min(m[i - 1][j] + 1, m[i][j - 1] + 1, m[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return m[a.length][b.length];
+  }
+  function coincide(p, q) {
+    if (!q) return true;
+    if (/^\d+$/.test(q.trim())) return String(p.id) === q.trim() || p.sku === q.trim();
+    const palabras = norm(p.nombre).split(' ').map((w) => SIN[w] || w);
+    if (norm(p.nombre).includes('mopa') || norm(p.nombre).includes('trapero')) palabras.push('trapero', 'mopa');
+    return norm(q).split(' ').map((w) => SIN[w] || w).every((t) => palabras.some((w) => w.startsWith(t) || (t.length > 3 && lev(w.slice(0, t.length + 1), t) <= (t.length > 6 ? 2 : 1))));
+  }
+  const resumen = (p) => {
+    const { variantes, historial, galeria, grupo, ...r } = p; // eslint-disable-line no-unused-vars
+    return { ...r, insignia: insigniaDe(p.proveedor_id), margen: Math.round((p.sugerido / p.costo) * 100) / 100 };
+  };
+  function filtrar(q, viables) {
+    const excl = (q.excluir ?? 'Sex Shop').split(',').map(norm).filter(Boolean);
+    const stockMin = q.stock_min != null ? Number(q.stock_min) : 90;
+    const ins = q.insignia ? q.insignia.split(',') : null;
+    let r = PRODS.filter((p) => coincide(p, q.q || '')
+      && !p.categorias.some((c) => excl.includes(norm(c)))
+      && (!q.cat || p.categorias.includes(q.cat))
+      && p.stock >= stockMin
+      && (q.costo_min == null || p.costo >= Number(q.costo_min))
+      && (q.costo_max == null || p.costo <= Number(q.costo_max))
+      && (q.prov_max == null || p.proveedores_foto <= Number(q.prov_max))
+      && (!ins || ins.includes(insigniaDe(p.proveedor_id)))
+      && (!q.sin_anuncios || !(p.anuncios_activos > 0))
+      && (!q.proveedor || String(p.proveedor_id) === q.proveedor)
+      && (!q.solo || (q.solo === 'nuevos' ? p.es_nuevo : q.solo === 'movimiento' ? p.mov7 > 0 : q.solo === 'sostenido' ? p.dias_bajando_7 >= 5 : p.cambio30 < 0)));
+    const ord = {
+      score: (a, b) => b.score - a.score, mov: (a, b) => b.mov7 - a.mov7, nuevo: (a, b) => b.primera_vez.localeCompare(a.primera_vez),
+      costo_asc: (a, b) => a.costo - b.costo, costo_desc: (a, b) => b.costo - a.costo, stock: (a, b) => b.stock - a.stock,
+      margen: (a, b) => b.sugerido / b.costo - a.sugerido / a.costo, bajada: (a, b) => a.cambio30_pct - b.cambio30_pct,
+    }[q.orden || 'score'] || ((a, b) => b.score - a.score);
+    r = r.sort(ord);
+    void viables;
+    return r;
+  }
+  function pagina(arr, q) {
+    const por = Number(q.por || 50), pg = Number(q.pagina || 0);
+    return { total: arr.length, items: arr.slice(pg * por, pg * por + por).map(resumen) };
+  }
+
+  // Estado del motor simulado
+  const ayer = haceDias(1); ayer.setUTCHours(20, 45, 0, 0); // 3:45 p. m. hora Colombia
+  const E = {
+    ok: true, version: 'demo', ultima_completa: ayer.toISOString(), ultima_novedades: haceDias(0.3).toISOString(),
+    total_productos: 261340, activos: 258412, necesita_login: new URLSearchParams(location.search).get('login') === '1',
+    sync: { corriendo: false, tipo: null, pagina: 0, productos: 0, eta_min: null, mensaje: null },
+    fotos: { procesadas: 81200, total: 258412, corriendo: true },
+  };
+  function avanzar() {
+    if (E.sync.corriendo) {
+      E.sync.pagina += 130; E.sync.productos = E.sync.pagina * 100;
+      E.sync.eta_min = Math.max(0, Math.round(((2613 - E.sync.pagina) / 80) * 10) / 10);
+      if (E.sync.pagina >= 2613) {
+        E.sync = { corriendo: false, tipo: null, pagina: 0, productos: 0, eta_min: null, mensaje: null };
+        E.ultima_completa = new Date().toISOString();
+      }
+    }
+    if (E.fotos.corriendo) { E.fotos.procesadas = Math.min(E.fotos.total, E.fotos.procesadas + 3100); E.fotos.corriendo = E.fotos.procesadas < E.fotos.total; }
+  }
+
+  const SENALES = [
+    { id: 1, fecha: diaStr(HOY), fuente: 'stock', titulo: 'Masajeadores de cuello: stock bajando 6 de 7 días', datos: { q: 'masajeador', dias: 6, unidades_7d: 412 } },
+    { id: 2, fecha: diaStr(haceDias(1)), fuente: 'anuncios', titulo: 'Lámpara de luna 3D con 7 días de anuncios activos', datos: { producto_ids: PRODS.filter((p) => p.grupo === 2).map((p) => p.id), anunciantes: 4, dias_activo: 7, con_landing: 'sí' } },
+    { id: 3, fecha: diaStr(haceDias(2)), fuente: 'anuncios', titulo: 'Corrector de postura: 3 anunciantes nuevos (5 días)', datos: { q: 'corrector postura', dias_activo: 5 } },
+  ];
+  const LSK = 'bitacora.demo.elegidos';
+  let ELEG = (() => { try { return JSON.parse(localStorage.getItem(LSK)) || null; } catch { return null; } })();
+  if (!ELEG) {
+    const top = PRODS.slice().sort((a, b) => b.score - a.score);
+    ELEG = [
+      { dia: diaStr(HOY), producto_id: top[0].id, estado: 'por_validar', notas: '', analisis: null },
+      { dia: diaStr(HOY), producto_id: top[3].id, estado: 'testear', notas: 'Ángulo: alivio del dolor después del trabajo.', analisis: null },
+      { dia: diaStr(haceDias(1)), producto_id: top[5].id, estado: 'vende', notas: 'ROAS 2,8 en la primera semana.', analisis: null },
+      { dia: diaStr(haceDias(1)), producto_id: top[7].id, estado: 'descartado', notas: 'Demasiada competencia con landing.', analisis: null },
+      { dia: diaStr(haceDias(3)), producto_id: top[9].id, estado: 'en_pauta', notas: '', analisis: null },
+    ];
+  }
+  const guardarEleg = () => { try { localStorage.setItem(LSK, JSON.stringify(ELEG)); } catch { /* */ } };
+
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  const err = (status, msg) => { const e = new Error(msg); e.status = status; return e; };
+
+  window.BitacoraDemo = {
+    conectado: new URLSearchParams(location.search).get('offline') !== '1',
+    async manejar(metodo, ruta, q, body, form) {
+      await espera(ruta === '/api/estado' ? 60 : 180 + Math.random() * 200);
+      if (!this.conectado) throw new TypeError('Failed to fetch');
+      let m;
+      if (ruta === '/api/estado') { avanzar(); return JSON.parse(JSON.stringify(E)); }
+      if (ruta === '/api/sync/auto') {
+        const hoy = diaStr(new Date(E.ultima_completa)) === diaStr(new Date());
+        if (!hoy) { E.sync = { corriendo: true, tipo: 'completa', pagina: 0, productos: 0, eta_min: 33, mensaje: null }; return { iniciado: 'completa' }; }
+        return { iniciado: null };
+      }
+      if (ruta === '/api/sync/novedades') { E.sync = { corriendo: true, tipo: 'novedades', pagina: 2400, productos: 0, eta_min: 1, mensaje: null }; return { iniciado: 'novedades' }; }
+      if (ruta === '/api/sync/pausar') { E.sync.corriendo = false; return { ok: true }; }
+      if (ruta === '/api/login') return { url: 'https://mcp.dropi.co/login/authorize' };
+      if (ruta === '/api/categorias') {
+        const c = {}; for (const p of PRODS) for (const x of p.categorias) c[x] = (c[x] || 0) + 1;
+        return Object.entries(c).map(([nombre, total]) => ({ nombre, total: total * 1371 }));
+      }
+      if (ruta === '/api/buscar') return pagina(filtrar(q), q);
+      if (ruta === '/api/viables') return pagina(filtrar(q, true), q);
+      if (ruta === '/api/buscar_foto') {
+        let grupo;
+        if (body && body.producto_id) grupo = (PRODS.find((p) => p.id === Number(body.producto_id)) || {}).grupo;
+        else grupo = Math.floor(Math.random() * BASES.length);
+        void form;
+        const base = filtrar({ ...q, q: '' });
+        const items = base.map((p) => ({ ...resumen(p), similitud: p.grupo === grupo ? 0.93 + Math.random() * 0.06 : 0.4 + Math.random() * 0.4 }))
+          .sort((a, b) => b.similitud - a.similitud).slice(0, 40);
+        return { total: items.length, items };
+      }
+      if ((m = ruta.match(/^\/api\/producto\/(\d+)$/))) {
+        const p = PRODS.find((x) => x.id === Number(m[1]));
+        if (!p) throw err(404, 'Producto no encontrado');
+        return {
+          ...resumen(p), galeria: p.galeria, variantes: p.variantes, historial: p.historial,
+          misma_foto: PRODS.filter((x) => x.grupo === p.grupo && x.id !== p.id).map(resumen),
+          anuncios: p.anuncios_activos != null ? { activos: p.anuncios_activos, con_landing: Math.min(p.anuncios_activos, 2), revisado: haceDias(1).toISOString(), detalle: { anunciantes: 3 } } : null,
+          proveedor_nombre: (PROVS.find((x) => x.id === p.proveedor_id) || {}).nombre || null,
+        };
+      }
+      if ((m = ruta.match(/^\/api\/proveedor\/(\d+)$/)) && metodo === 'POST') {
+        const p = PROVS.find((x) => x.id === Number(m[1]));
+        if (!p) throw err(404, 'Proveedor no encontrado');
+        p.insignia = body.insignia || null; p.nombre = body.nombre || null;
+        return { ok: true };
+      }
+      if (ruta === '/api/proveedores') return PROVS.map((p) => ({ ...p, productos: PRODS.filter((x) => x.proveedor_id === p.id).length * 23 }));
+      if (ruta === '/api/senales') return SENALES;
+      if (ruta === '/api/elegidos' && metodo === 'GET') return ELEG;
+      if (ruta === '/api/elegidos' && metodo === 'POST') {
+        const i = ELEG.findIndex((e) => e.dia === body.dia && e.producto_id === Number(body.producto_id));
+        const reg = { dia: body.dia, producto_id: Number(body.producto_id), estado: body.estado || 'por_validar', notas: body.notas || '', analisis: body.analisis || null };
+        if (i >= 0) ELEG[i] = { ...ELEG[i], ...reg }; else ELEG.push(reg);
+        guardarEleg(); return { ok: true };
+      }
+      if ((m = ruta.match(/^\/api\/elegidos\/([\d-]+)\/(\d+)$/)) && metodo === 'DELETE') {
+        ELEG = ELEG.filter((e) => !(e.dia === m[1] && e.producto_id === Number(m[2]))); guardarEleg(); return { ok: true };
+      }
+      throw err(404, 'Ruta no encontrada en el demo: ' + ruta);
+    },
+  };
+})();
