@@ -13,6 +13,9 @@
     if (location.protocol.startsWith('http') && local && location.port === '8765') return '';
     return 'http://127.0.0.1:8765';
   })();
+  // Abierta desde internet (github.io): los navegadores bloquean leer 127.0.0.1 sin un permiso de "red local".
+  // Para no depender de ese permiso, aquí solo se muestra el botón que abre la bitácora a través del motor de la USB.
+  const REMOTO = BASE === 'http://127.0.0.1:8765' && !PARAMS.get('motor') && !DEMO;
   const POR_PAGINA = 48;
   const LS = 'bitacora.';
   const ESTADOS = [
@@ -201,6 +204,12 @@
   let contador = 0;
   async function sondear() {
     clearTimeout(pollTimer);
+    if (REMOTO) {
+      alDesconectar();
+      $('#reintento').textContent = '';
+      $('#usb-txt').textContent = 'Abre tu bitácora con la USB';
+      return;
+    }
     let est = null;
     try { est = await api('GET', '/api/estado', { timeout: 4000 }); } catch { est = null; }
     if (est && typeof est === 'object' && est.ok !== false) await alConectar(est);
