@@ -1125,6 +1125,17 @@
   const VISTAS = { viables: Viables, buscar: Buscador, mercado: Mercado, elegidos: Elegidos, proveedores: Proveedores };
 
   // ================= Botones del encabezado =================
+  const guia = $('#guia');
+  const abrirGuia = () => { try { guia.showModal(); } catch { guia.setAttribute('open', ''); } };
+  $('#btn-guia').addEventListener('click', abrirGuia);
+  $('#guia-cerrar').addEventListener('click', () => guia.close());
+  guia.addEventListener('click', (e) => { if (e.target === guia) guia.close(); });
+  $('#usb').addEventListener('click', () => {
+    if (S.conectado) { aviso('Tu USB está conectada: la bitácora está leyendo tu catálogo.', 'ok'); sondear(); }
+    else if (REMOTO) location.href = 'http://127.0.0.1:8765/';
+    else abrirGuia();
+  });
+  try { if (!localStorage.getItem(LS + 'guiaVista')) { localStorage.setItem(LS + 'guiaVista', '1'); setTimeout(abrirGuia, 600); } } catch {}
   $('#btn-login').addEventListener('click', async () => {
     try {
       const r = await api('GET', '/api/login');
