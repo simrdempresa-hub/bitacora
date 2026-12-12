@@ -7,16 +7,17 @@
 <meta name="description" content="Bitácora: catálogo propio de Dropi Colombia para encontrar productos viables.">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/svg+xml" href="assets/icono.svg">
-<link rel="stylesheet" href="assets/app.css?v=6">
+<link rel="stylesheet" href="assets/app.css?v=7">
 </head>
 <body>
 <header class="top">
   <div class="top-row">
-    <a class="brand" href="#viables" aria-label="Bitácora, inicio">
+    <a class="brand" href="#inicio" aria-label="Bitácora, inicio">
       <img src="assets/icono.svg" alt="" width="28" height="28">
       <span>Bitácora</span>
     </a>
     <nav class="tabs" role="tablist" aria-label="Secciones">
+      <a role="tab" href="#inicio" data-tab="inicio">Inicio</a>
       <a role="tab" href="#viables" data-tab="viables">Viables hoy</a>
       <a role="tab" href="#buscar" data-tab="buscar">Buscador</a>
       <a role="tab" href="#mercado" data-tab="mercado">Mercado</a>
@@ -52,6 +53,7 @@
     <h3>Cada día</h3>
     <ol>
       <li><b>Conecta la USB</b> BITACORA y haz doble clic en <b>Iniciar.bat</b>. Se abre esta página con tus productos.</li>
+      <li>En <b>Inicio</b> ves 5 productos de posible testeo por movimiento de stock y 5 viables de la biblioteca de anuncios. La <b>lupa 🔍</b> de cada tarjeta abre la tabla de análisis de la mentoría, la calculadora COD y el botón <b>TESTEO</b>.</li>
       <li>Mira arriba <b>“Última actualización”</b>. Si no es de hoy, la bitácora descarga sola todo Dropi (unos 40 min, ves la barra de avance). Mientras tanto puedes buscar con la data de ayer.</li>
       <li>Ve a <b>Mercado</b>: ahí aparecen las señales de venta (stock que baja 5 de 7 días y anuncios activos de 5–8 días). Pregúntate qué es, a quién se lo venden, cómo y por qué.</li>
       <li>Con eso, busca en el <b>Buscador</b>: por nombre (aunque esté mal escrito), por ID o <b>por foto</b> (sube, arrastra o pega una imagen con Ctrl+V).</li>
@@ -80,6 +82,7 @@
         <rect x="40" y="64" width="28" height="6" rx="3" fill="#93c5fd"/>
         <circle cx="60" cy="94" r="7" fill="#fff" class="pulse"/>
       </svg>
+      <div class="usb-rojo"><span class="dot"></span>USB desconectada: conéctala y abre Iniciar.bat</div>
       <h1>Conecta tu USB y abre <code>Iniciar.bat</code></h1>
       <p class="muted">Esta página está en internet; tu catálogo vive en tu USB.</p>
       <ol class="pasos">
@@ -98,6 +101,7 @@
     </div>
   </section>
 
+  <section class="view" id="view-inicio" hidden></section>
   <section class="view" id="view-viables" hidden></section>
   <section class="view" id="view-buscar" hidden></section>
   <section class="view" id="view-mercado" hidden></section>
@@ -112,9 +116,16 @@
   </div>
 </dialog>
 
+<dialog class="ficha analisis" id="analisis" aria-label="Análisis del producto">
+  <div class="ficha-wrap">
+    <button type="button" class="ficha-cerrar" id="analisis-cerrar" aria-label="Cerrar">×</button>
+    <div id="analisis-body"></div>
+  </div>
+</dialog>
+
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="drop-overlay" id="drop-overlay" hidden><div>Suelta la foto para buscar productos parecidos</div></div>
 
-<script src="assets/app.js?v=6"></script>
+<script src="assets/app.js?v=7"></script>
 </body>
 </html>
