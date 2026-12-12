@@ -157,7 +157,7 @@
     if (form) opts.body = form;
     else if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
     try {
-      const r = await fetch(BASE + ruta, opts);
+      const r = await fetch(BASE + ruta + qs, opts);
       const tipo = r.headers.get('content-type') || '';
       const datos = tipo.includes('json') ? await r.json().catch(() => null) : await r.text();
       if (!r.ok) {
@@ -646,7 +646,7 @@
       }
       return cargarRes({
         titulo: f.q ? `resultados para “${f.q}”` : 'productos en el catálogo', pagina,
-        consulta: (signal) => api('GET', '/api/buscar', { query: { q: f.q, ...filtrosQuery(), pagina, por: POR_PAGINA }, signal }),
+        consulta: (signal) => api('GET', '/api/buscar', { query: { q: f.q, ...filtrosQuery(), orden: f.q && f.orden === 'score' ? 'relevancia' : f.orden, pagina, por: POR_PAGINA }, signal }),
         ir: (i) => { pagina = i; cargar(); },
         encabezado: S.syncCorriendo ? h('span', { class: 'muted', style: { fontSize: '12.5px' } }, 'Buscando en la data anterior mientras se actualiza') : null,
         vacioEl: vacio(f.q ? `Nada para “${f.q}”` : 'Sin resultados', 'Prueba con menos filtros, baja el stock mínimo o busca por foto.'),
