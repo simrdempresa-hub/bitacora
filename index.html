@@ -7,7 +7,7 @@
 <meta name="description" content="Bitácora: catálogo propio de Dropi Colombia para encontrar productos viables.">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/svg+xml" href="assets/icono.svg">
-<link rel="stylesheet" href="assets/app.css?v=4">
+<link rel="stylesheet" href="assets/app.css?v=5">
 </head>
 <body>
 <header class="top">
@@ -26,7 +26,8 @@
     <div class="top-actions">
       <button type="button" class="btn btn-ghost btn-sm" id="btn-novedades" hidden>Buscar novedades</button>
       <button type="button" class="btn btn-ghost btn-sm" id="btn-pausar" hidden>Pausar</button>
-      <span class="usb" id="usb" data-estado="buscando"><span class="dot"></span><span id="usb-txt">Buscando USB…</span></span>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-guia">¿Cómo se usa?</button>
+      <button type="button" class="usb" id="usb" data-estado="buscando" title="Estado de tu USB. Toca para ver cómo conectarla."><span class="dot"></span><span id="usb-txt">Buscando USB…</span></button>
     </div>
   </div>
   <div class="meta-row">
@@ -43,6 +44,29 @@
     <button type="button" class="btn btn-primary btn-sm" id="btn-login">Iniciar sesión en Dropi</button>
   </div>
 </header>
+
+<dialog id="guia" class="guia" aria-labelledby="guia-titulo">
+  <div class="guia-in">
+    <div class="guia-top"><h2 id="guia-titulo">Cómo se usa la bitácora</h2><button type="button" class="btn btn-ghost btn-sm" id="guia-cerrar">Cerrar</button></div>
+    <div class="guia-luz"><span class="usb" data-estado="ok"><span class="dot"></span>USB conectada</span> = la bitácora está leyendo tu catálogo. <span class="usb" data-estado="off"><span class="dot"></span>USB desconectada</span> = conecta la USB y abre <b>Iniciar.bat</b>.</div>
+    <h3>Cada día</h3>
+    <ol>
+      <li><b>Conecta la USB</b> BITACORA y haz doble clic en <b>Iniciar.bat</b>. Se abre esta página con tus productos.</li>
+      <li>Mira arriba <b>“Última actualización”</b>. Si no es de hoy, la bitácora descarga sola todo Dropi (unos 40 min, ves la barra de avance). Mientras tanto puedes buscar con la data de ayer.</li>
+      <li>Ve a <b>Mercado</b>: ahí aparecen las señales de venta (stock que baja 5 de 7 días y anuncios activos de 5–8 días). Pregúntate qué es, a quién se lo venden, cómo y por qué.</li>
+      <li>Con eso, busca en el <b>Buscador</b>: por nombre (aunque esté mal escrito), por ID o <b>por foto</b> (sube, arrastra o pega una imagen con Ctrl+V).</li>
+      <li>Revisa <b>Viables hoy</b>: productos que cumplen tus parámetros (stock ≥ 90, sin Sex Shop, ≤ 4 proveedores por foto, proveedor con insignia, nadie lo pauta).</li>
+      <li>Abre la <b>ficha</b> de los mejores, valida con los enlaces (Biblioteca de anuncios, TikTok, Google Lens) y agrégalos a <b>Elegidos</b>. Meta: <b>5 por día</b>.</li>
+      <li>Cuando veas en Dropi que un proveedor es Premium, Verificado o Exclusivo, márcalo en su ficha o en <b>Proveedores</b>: queda para todos sus productos.</li>
+    </ol>
+    <h3>Para tener en cuenta</h3>
+    <ul>
+      <li>Conecta la USB <b>todos los días</b>: el movimiento de stock se mide comparando cada día.</li>
+      <li>No desconectes la USB mientras ves la barra de descarga; si pasa, continúa donde quedó.</li>
+      <li>Tu PC no guarda nada: todo vive en la USB y esta página en internet.</li>
+    </ul>
+  </div>
+</dialog>
 
 <main id="main">
   <section class="offline" id="offline" hidden>
@@ -91,6 +115,6 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="drop-overlay" id="drop-overlay" hidden><div>Suelta la foto para buscar productos parecidos</div></div>
 
-<script src="assets/app.js?v=4"></script>
+<script src="assets/app.js?v=5"></script>
 </body>
 </html>
