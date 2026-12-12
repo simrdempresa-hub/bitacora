@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bitácora · Catálogo Dropi</title>
+<meta name="description" content="Bitácora: catálogo propio de Dropi Colombia para encontrar productos viables.">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" type="image/svg+xml" href="assets/icono.svg">
+<link rel="stylesheet" href="assets/app.css?v=3">
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <a class="brand" href="#viables" aria-label="Bitácora, inicio">
+      <img src="assets/icono.svg" alt="" width="28" height="28">
+      <span>Bitácora</span>
+    </a>
+    <nav class="tabs" role="tablist" aria-label="Secciones">
+      <a role="tab" href="#viables" data-tab="viables">Viables hoy</a>
+      <a role="tab" href="#buscar" data-tab="buscar">Buscador</a>
+      <a role="tab" href="#mercado" data-tab="mercado">Mercado</a>
+      <a role="tab" href="#elegidos" data-tab="elegidos">Elegidos</a>
+      <a role="tab" href="#proveedores" data-tab="proveedores">Proveedores</a>
+    </nav>
+    <div class="top-actions">
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-novedades" hidden>Buscar novedades</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-pausar" hidden>Pausar</button>
+      <span class="usb" id="usb" data-estado="buscando"><span class="dot"></span><span id="usb-txt">Buscando USB…</span></span>
+    </div>
+  </div>
+  <div class="meta-row">
+    <span id="ultima">Última actualización: —</span>
+    <span id="meta-extra"></span>
+  </div>
+  <div class="sync" id="sync" hidden>
+    <div class="sync-txt"><strong id="sync-titulo"></strong> <span id="sync-detalle"></span></div>
+    <div class="bar"><span id="sync-bar"></span></div>
+    <div class="sync-txt sync-fotos" id="sync-fotos" hidden></div>
+  </div>
+  <div class="aviso" id="aviso-login" hidden>
+    <span>Conecta tu cuenta de Dropi para descargar el catálogo. Inicias sesión tú mismo en la página de Dropi; aquí no se guarda tu contraseña.</span>
+    <button type="button" class="btn btn-primary btn-sm" id="btn-login">Iniciar sesión en Dropi</button>
+  </div>
+</header>
+
+<main id="main">
+  <section class="offline" id="offline" hidden>
+    <div class="offline-card">
+      <svg viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+        <rect x="38" y="8" width="44" height="30" rx="4" fill="#cbd5e1"/>
+        <rect x="48" y="16" width="8" height="8" rx="1" fill="#64748b"/>
+        <rect x="64" y="16" width="8" height="8" rx="1" fill="#64748b"/>
+        <rect x="28" y="36" width="64" height="76" rx="12" fill="#2563eb"/>
+        <rect x="40" y="52" width="40" height="6" rx="3" fill="#93c5fd"/>
+        <rect x="40" y="64" width="28" height="6" rx="3" fill="#93c5fd"/>
+        <circle cx="60" cy="94" r="7" fill="#fff" class="pulse"/>
+      </svg>
+      <h1>Conecta tu USB y abre <code>Iniciar.bat</code></h1>
+      <p class="muted">Esta página está en internet, pero tu catálogo vive en tu USB. En cuanto abras Iniciar.bat, se conecta sola.</p>
+      <ol class="pasos">
+        <li>Conecta la USB <strong>BITACORA</strong> al computador.</li>
+        <li>Ábrela y haz doble clic en <strong>Iniciar.bat</strong>.</li>
+        <li>Espera unos segundos: aquí aparecerán tus productos.</li>
+      </ol>
+      <p class="reintento" id="reintento">Buscando el motor…</p>
+      <details class="ayuda" open>
+        <summary>¿Ya lo abriste y no conecta?</summary>
+        <ul>
+          <li>Si el navegador pregunta si esta página puede <strong>acceder a dispositivos de tu red local</strong> (o “buscar y conectarse a dispositivos de tu red local”), toca <strong>Permitir</strong>. Así la bitácora puede leer tu USB.</li>
+          <li>En <strong>Brave</strong>: toca el ícono del león o el candado junto a la dirección y permite el <em>acceso a la red local / localhost</em> para este sitio (o baja los escudos solo aquí). Luego recarga la página.</li>
+          <li>En <strong>Chrome</strong>: candado → Configuración del sitio → <em>Red local</em> → Permitir. Luego recarga.</li>
+          <li>Revisa que la ventana del motor siga abierta. Si la cerraste, vuelve a abrir <strong>Iniciar.bat</strong> en la USB.</li>
+        </ul>
+      </details>
+    </div>
+  </section>
+
+  <section class="view" id="view-viables" hidden></section>
+  <section class="view" id="view-buscar" hidden></section>
+  <section class="view" id="view-mercado" hidden></section>
+  <section class="view" id="view-elegidos" hidden></section>
+  <section class="view" id="view-proveedores" hidden></section>
+</main>
+
+<dialog class="ficha" id="ficha" aria-label="Ficha del producto">
+  <div class="ficha-wrap">
+    <button type="button" class="ficha-cerrar" id="ficha-cerrar" aria-label="Cerrar">×</button>
+    <div id="ficha-body"></div>
+  </div>
+</dialog>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="drop-overlay" id="drop-overlay" hidden><div>Suelta la foto para buscar productos parecidos</div></div>
+
+<script src="assets/app.js?v=3"></script>
+</body>
+</html>
