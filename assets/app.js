@@ -19,9 +19,13 @@
   const POR_PAGINA = 48;
   const LS = 'bitacora.';
   const ESTADOS = [
-    ['por_validar', 'Por validar'], ['testear', 'Testear'], ['descartado', 'Descartado'],
+    ['por_validar', 'Por validar'], ['testear', 'Testear'], ['testeo', 'En testeo'], ['descartado', 'Descartado'],
     ['en_pauta', 'En pauta'], ['vende', 'Vende'],
   ];
+  // Enlace al producto en Dropi (no verificado contra Dropi: si cambia la ruta, ajustar solo aquí).
+  const DROPI_PRODUCTO = (id) => `https://app.dropi.co/dashboard/product-details/${encodeURIComponent(id)}`;
+  // Códigos con los que un motor viejo dice "esa ruta aún no existe": la página sigue con un respaldo.
+  const noExiste = (e) => !!e && [404, 405, 501].includes(e.status);
   const INSIGNIAS = [['premium', 'Premium'], ['verificado', 'Verificado'], ['exclusivo', 'Exclusivo']];
   const ORDENES = [
     ['score', 'Más relevantes'], ['mov', 'Más movimiento'], ['nuevo', 'Más nuevos'], ['margen', 'Mayor margen'],
@@ -261,9 +265,10 @@
     S.autoLanzado = false; // la próxima conexión vuelve a llamar /api/sync/auto
     S.syncCorriendo = false;
     pintarEstado();
-    for (const id of ['viables', 'buscar', 'mercado', 'elegidos', 'proveedores']) $('#view-' + id).hidden = true;
+    for (const id of TABS) $('#view-' + id).hidden = true;
     $('#offline').hidden = false;
     if ($('#ficha').open) $('#ficha').close();
+    if ($('#analisis').open) $('#analisis').close();
   }
   function pintarEstado() {
     const usb = $('#usb'); const est = S.estado;
@@ -340,10 +345,10 @@
   }
 
   // ================= Navegación =================
-  const TABS = ['viables', 'buscar', 'mercado', 'elegidos', 'proveedores'];
+  const TABS = ['inicio', 'viables', 'buscar', 'mercado', 'elegidos', 'proveedores'];
   function tabDeHash() { const t = location.hash.replace('#', '').split('/')[0]; return TABS.includes(t) ? t : null; }
   function mostrarTab(tab, forzar = false) {
-    if (!TABS.includes(tab)) tab = 'viables';
+    if (!TABS.includes(tab)) tab = 'inicio';
     S.tab = tab; guardar('tab', tab);
     document.querySelectorAll('.tabs a').forEach((a) => a.setAttribute('aria-selected', String(a.dataset.tab === tab)));
     if (!S.conectado) return;
@@ -385,8 +390,16 @@
   }
   function ganancia(p) {
     const c = n(p.costo), sg = n(p.sugerido);
-    if (c && sg && sg > c) return { valor: sg - c, pct: Math.round(((sg - c) / sg) * 100) };
+    if (c && sg && sg > c) return { valor: sg - c, pct: Math.round(((sg - c) / sg) * 100), dudoso: sg / c > 10 };
     return null;
+  }
+  function iconoLupa(tam = 18) {
+    return s('svg', { viewBox: '0 0 24 24', width: tam, height: tam, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'aria-hidden': 'true' },
+      s('circle', { cx: 10.5, cy: 10.5, r: 6.5 }), s('path', { d: 'm15.5 15.5 5 5' }));
+  }
+  function botonLupa(p) {
+    return h('button', { type: 'button', class: 'lupa', title: 'Análisis del producto (lupa)', 'aria-label': 'Abrir análisis del producto',
+      onclick: (e) => { e.stopPropagation(); abrirAnalisis(p.id, p); } }, iconoLupa());
   }
   function claseStock(st, min = 90) { const v = n(st); return v == null ? '' : v >= min ? 'bueno' : v >= min / 3 ? 'medio' : 'malo'; }
   function claseProv(pf) { const v = n(pf); return v == null ? '' : v <= 3 ? 'bueno' : v <= 4 ? 'medio' : 'malo'; }
@@ -407,13 +420,16 @@
         n(p.dias_bajando_7) >= 5 && h('span', { class: 'tag tag-sost' }, 'Mov. sostenido'),
         c30 != null && c30 < 0 && h('span', { class: 'tag tag-baja' }, `↓ ${Math.abs(Math.round(c30))} % en 30 d`),
         n(opc.similitud ?? p.similitud) != null && h('span', { class: 'tag tag-sim' }, `${Math.round(n(opc.similitud ?? p.similitud) * 100)} % parecido`)),
-      h('div', { class: 'insignia' }, insignia(p.insignia))),
+      h('div', { class: 'insignia' }, insignia(p.insignia)),
+      botonLupa(p)),
     h('div', { class: 'card-body' },
       h('h3', { class: 'card-title', title: p.nombre || '' }, p.nombre || `Producto ${p.id}`),
       h('div', { class: 'precio' },
         h('span', { class: 'costo', title: 'Costo proveedor' }, cop(p.costo)),
         n(p.sugerido) != null && h('span', { class: 'sug' }, 'Sug. ', cop(p.sugerido))),
-      g && h('div', { class: 'ganancia' }, `Margen ${cop(g.valor)} (${g.pct} %)`),
+      g && (g.dudoso
+        ? h('div', { class: 'ganancia medio', title: 'El precio sugerido es más de 10 veces el costo: probablemente es un error de Dropi.' }, 'Sugerido dudoso (> 10× el costo)')
+        : h('div', { class: 'ganancia' }, `Margen ${cop(g.valor)} (${g.pct} %)`)),
       h('div', { class: 'stats' },
         h('div', null, h('span', null, 'Stock'), h('b', { class: claseStock(p.stock) }, num(p.stock))),
         h('div', null, h('span', null, 'Mov. 7 d'), h('b', null, num(p.mov7))),
@@ -875,6 +891,7 @@
         h('div', null, titulo, precio, insBox, h('div', { style: { marginTop: '8px', maxWidth: '200px' } }, sel)),
         h('div', { class: 'slot-notas' }, notas, ok),
         h('div', { class: 'slot-acc', style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+          h('button', { type: 'button', class: 'btn btn-xs btn-lupa', onclick: () => abrirAnalisis(pid, base || undefined) }, iconoLupa(13), ' Análisis'),
           h('button', { type: 'button', class: 'btn btn-xs', onclick: abrir }, 'Ver ficha'), quitar));
     }
     return { montar, cargar };
@@ -1033,6 +1050,7 @@
             kpi('Anuncios activos', anun ? num(anun.activos) : n(p.anuncios_activos) == null ? 'Sin revisar' : num(p.anuncios_activos), (anun ? n(anun.activos) : n(p.anuncios_activos)) > 0 ? 'medio' : '')),
           h('div', { class: 'acciones' },
             h('button', { type: 'button', class: 'btn btn-primary', onclick: () => agregarHoy(p) }, '+ Agregar a los 5 de hoy'),
+            h('button', { type: 'button', class: 'btn btn-lupa', onclick: () => abrirAnalisis(p.id, p) }, iconoLupa(15), ' Análisis (lupa)'),
             h('button', { type: 'button', class: 'btn', onclick: () => buscarParecidos(p) }, 'Buscar parecidos por foto')),
           enlacesBusqueda(p),
           provBox ? h('div', { class: 'bloque' }, h('h3', null, 'Proveedor'), provBox) : null)),
@@ -1121,8 +1139,517 @@
     return caja;
   }
 
+  // ================= Análisis del producto (lupa) =================
+  // Campos de u.analisis.datos (SPEC "Cambios 2026-12-12 (2)"). Solo estos se aceptan al importar la respuesta de Claude.
+  const CAMPOS_ANALISIS = ['que_es', 'quien_compra', 'como_se_vende', 'por_que_compra', 'necesidad', 'efecto_wow', 'percepcion_valor', 'ticket',
+    'proveedores_n', 'tiendas_vendiendo', 'anuncios_activos', 'dias_pautando', 'con_landing', 'precio_competencia', 'anuncio_cautivador',
+    'es_black', 'quemado', 'generico', 'nicho', 'importar_desarrollar', 'palabras_clave', 'nombres_comerciales', 'angulos', 'veredicto',
+    'motivo', 'enlaces', 'calc'];
+  const CAMPOS_ENTEROS = ['proveedores_n', 'tiendas_vendiendo', 'anuncios_activos', 'dias_pautando', 'precio_competencia'];
+  const CALC_DEF = { flete: 20000, cpa: 15000, util: 10, efec: 75, canc: 20, d2: 20, d3: 30, aj: 4000, pv: null };
+  const lsAnalisis = (id) => LS + 'analisis.' + id;
+  function analisisLocal(id) { try { const v = JSON.parse(localStorage.getItem(lsAnalisis(id))); return v && typeof v === 'object' ? v : null; } catch { return null; } }
+  function datosAnalisis(a) { // acepta {datos:{...}} o el objeto plano
+    if (!a || typeof a !== 'object') return {};
+    return a.datos && typeof a.datos === 'object' && !Array.isArray(a.datos) ? a.datos : a;
+  }
+  async function leerAnalisis(id, signal) {
+    const local = analisisLocal(id) || {};
+    try {
+      const r = await api('GET', `/api/producto/${encodeURIComponent(id)}/analisis`, { signal });
+      return { datos: { ...local, ...datosAnalisis(r) }, meta: r && typeof r === 'object' ? { autor: r.autor, actualizado: r.actualizado } : {} };
+    } catch (e) {
+      if (noExiste(e)) return { datos: local, meta: {} }; // sin análisis aún, o motor sin esa ruta
+      throw e;
+    }
+  }
+  // Guarda una parte del análisis (el motor hace merge). Siempre deja copia en este navegador por si el motor aún no tiene la ruta.
+  async function guardarAnalisis(id, parcial) {
+    try { localStorage.setItem(lsAnalisis(id), JSON.stringify({ ...(analisisLocal(id) || {}), ...parcial })); } catch { /* sin espacio */ }
+    try { await api('PUT', `/api/producto/${encodeURIComponent(id)}/analisis`, { body: parcial }); return 'motor'; }
+    catch (e) { if (noExiste(e)) return 'local'; throw e; }
+  }
+
+  const arriba100 = (v) => Math.ceil(v / 100) * 100;
+  // Calculadora COD: mismas fórmulas del artefacto "Desglose de costos COD".
+  function calcularCOD(c, proveedor) {
+    const efec = n(c.efec) / 100, neto = (n(c.efec) - n(c.canc)) / 100;
+    const fleteDev = efec > 0 ? n(c.flete) / efec : NaN;
+    const cpaCost = neto > 0 ? n(c.cpa) / neto : NaN;
+    const costos = proveedor + fleteDev + cpaCost;
+    const sugerido = n(c.util) < 100 ? costos / (1 - n(c.util) / 100) : NaN;
+    const pv = n(c.pv) != null && n(c.pv) > 0 ? n(c.pv) : (isFinite(sugerido) ? arriba100(sugerido) : NaN);
+    const utilidad = pv - costos;
+    const oferta = (u, desc) => { const valor = u * pv * (1 - n(desc) / 100) + n(c.aj); return { u, desc: n(desc), valor, utilidad: valor - (u * proveedor + fleteDev + cpaCost) }; };
+    return {
+      fleteDev, cpaCost, costos, sugerido, pv, utilidad, pctUtilidad: pv > 0 ? (utilidad / pv) * 100 : NaN, breakeven: n(c.cpa) + utilidad,
+      ofertas: [{ u: 1, desc: 0, valor: pv, utilidad }, oferta(2, c.d2), oferta(3, c.d3)],
+    };
+  }
+  const copF = (v) => (isFinite(v) ? cop(Math.round(v)) : '—');
+  const ticketDe = (v) => (!isFinite(v) || v <= 0 ? '' : v < 100000 ? 'bajo' : v <= 200000 ? 'medio' : 'alto');
+
+  // ---- Prompts para Claude ----
+  const ETIQUETAS = {
+    que_es: 'Qué es', quien_compra: 'A quién se vende (quién compra)', como_se_vende: 'Cómo se vende', por_que_compra: 'Por qué lo compran',
+    necesidad: 'Necesidad que suple', efecto_wow: 'Efecto wow', percepcion_valor: 'Percepción de valor', ticket: 'Ticket',
+    proveedores_n: 'Proveedores (misma foto)', tiendas_vendiendo: 'Tiendas vendiendo', anuncios_activos: 'Anuncios activos', dias_pautando: 'Días pautando',
+    con_landing: 'Con landing', precio_competencia: 'Precio de la competencia', anuncio_cautivador: 'Anuncio cautivador', es_black: '¿Producto black?',
+    quemado: '¿Quemado?', generico: '¿Genérico?', nicho: 'Nicho', importar_desarrollar: 'Importar / desarrollar', palabras_clave: 'Palabras clave',
+    nombres_comerciales: 'Nombres comerciales', veredicto: 'Veredicto', motivo: 'Motivo',
+  };
+  function textoProducto(p, A) {
+    const L = [];
+    L.push(`Producto: ${p.nombre || 'sin nombre'} (ID Dropi ${p.id}${p.sku ? `, SKU ${p.sku}` : ''})`);
+    L.push(`Enlace Dropi: ${DROPI_PRODUCTO(p.id)}`);
+    const foto = urlSegura(p.imagen_url); if (/^https?:/i.test(foto)) L.push(`Foto: ${foto}`);
+    const cats = lista(p.categorias); if (cats.length) L.push(`Categorías: ${cats.join(', ')}`);
+    L.push(`Costo proveedor: ${cop(p.costo)} · Precio sugerido del proveedor: ${cop(p.sugerido)}`);
+    L.push(`Stock real: ${num(p.stock)}${n(p.n_variantes) > 1 ? ` (${num(p.n_variantes)} variantes)` : ''}`);
+    if (n(p.proveedores_foto) != null) L.push(`Proveedores con la misma foto: ${p.proveedores_estimado ? '≈' : ''}${num(p.proveedores_foto)}`);
+    if (n(p.mov7) != null) L.push(`Movimiento de stock: bajó ${num(p.mov7)} unidades en 7 días; bajó ${num(p.dias_bajando_7 ?? 0)} de los últimos 7 días`);
+    if (n(p.anuncios_activos) != null) L.push(`Anuncios activos (biblioteca, según mi bitácora): ${num(p.anuncios_activos)}`);
+    const an = Object.entries(ETIQUETAS).filter(([k]) => A[k] != null && A[k] !== '').map(([k, t]) => `- ${t}: ${A[k] === true ? 'sí' : A[k] === false ? 'no' : A[k]}`);
+    const ang = Array.isArray(A.angulos) ? A.angulos.filter((x) => x && x.frase) : [];
+    if (an.length || ang.length) {
+      L.push('', 'Lo que ya tengo en mi análisis:', ...an);
+      if (ang.length) L.push('- Ángulos:', ...ang.map((x) => `  · ${x.tipo ? x.tipo + ': ' : ''}${x.frase}`));
+    }
+    return L.join('\n');
+  }
+  function textoCalc(p, A) {
+    const c = { ...CALC_DEF, ...(A.calc || {}) };
+    const r = calcularCOD(c, n(p.costo) || 0);
+    return [
+      `Mis costos COD (Colombia): flete ${cop(c.flete)}, CPA ${cop(c.cpa)}, efectividad ${c.efec} %, cancelados ${c.canc} %, utilidad buscada ${c.util} %.`,
+      `Flete con devoluciones ${copF(r.fleteDev)} · CPA costeado ${copF(r.cpaCost)} · costos totales ${copF(r.costos)}.`,
+      `PRECIO DE VENTA ELEGIDO: ${copF(r.pv)} (utilidad ${copF(r.utilidad)}, ${isFinite(r.pctUtilidad) ? Math.round(r.pctUtilidad) : '—'} %; CPA breakeven ${copF(r.breakeven)}).`,
+      `Ofertas que calculé: 2 unidades ${copF(r.ofertas[1].valor)} (utilidad ${copF(r.ofertas[1].utilidad)}), 3 unidades ${copF(r.ofertas[2].valor)} (utilidad ${copF(r.ofertas[2].utilidad)}).`,
+    ].join('\n');
+  }
+  function promptTesteo(p, A) {
+    return `Hola Claude. Voy a TESTEAR este producto de Dropi Colombia (venta contraentrega / COD). Usa la metodología de producto de Leo Contra el Tiempo.
+
+${textoProducto(p, A)}
+
+${textoCalc(p, A)}
+
+Necesito, en español de Colombia:
+1. Ángulos de venta (metodología de Leo): mínimo 5, cada uno con su tipo (dolor, deseo, beneficio, emocional, lógico, regalo…) y una frase gancho para el anuncio.
+2. Landing page: estructura sección por sección (titular, problema, solución, beneficios, prueba social, oferta, garantía, preguntas frecuentes, llamada a la acción) con los textos listos para pegar.
+3. Montaje en Shopify paso a paso: producto, variantes, precio, formulario COD y apps recomendadas.
+4. Ofertas por cantidad (1, 2 y 3 unidades) con precio y utilidad según mis costos de arriba.`;
+  }
+  function promptAnalizar(p, A) {
+    return `Hola Claude. Analiza este producto de Dropi Colombia con la metodología de producto de Leo Contra el Tiempo, para decidir si lo testeo (venta contraentrega / COD).
+
+${textoProducto(p, A)}
+
+Revisa la Biblioteca de anuncios de Meta (Colombia), TikTok y Mercado Libre Colombia. Llena la tabla de la mentoría: qué es, a quién se vende, cómo se vende, por qué lo compran, necesidad que suple, efecto wow, percepción de valor, ticket (bajo < 100 mil, medio 100–200 mil, alto > 200 mil), tiendas vendiendo, anuncios activos, días pautando, si tiene landing, precio de la competencia, anuncio más cautivador, si es black, quemado o genérico, nicho, importar o desarrollar, palabras clave, nombres comerciales, ángulos de venta y veredicto (testear / no testear / falta info) con el motivo.
+
+Al final dame un bloque JSON (para pegarlo en mi bitácora) con estas claves: ${CAMPOS_ANALISIS.filter((k) => k !== 'calc' && k !== 'enlaces').join(', ')}. "angulos" es una lista de {"tipo","frase"}; los números van sin puntos; "con_landing" es true o false.`;
+  }
+  function promptAnuncios() {
+    return `Hola Claude. Soy dropshipper en Colombia (Dropi, venta contraentrega) y uso la metodología de producto de Leo Contra el Tiempo.
+
+Busca en la Biblioteca de anuncios de Meta (Colombia) productos que lleven entre 5 y 8 días con anuncios activos (señal de que están vendiendo) y que se consigan en Dropi Colombia.
+Filtros: stock ≥ 90, nada de Sex Shop, máximo 3–4 proveedores con la misma foto, y que no esté quemado.
+Dame los 5 mejores con: nombre, ID de Dropi si lo encuentras, qué es, a quién se vende, cómo se vende, por qué lo compran, cuántos anunciantes y cuántos días llevan pautando.
+Al final dame un JSON: {"fuente":"anuncios","items":[{"producto_id":123,"nota":"..."}]}.`;
+  }
+  function copiarTexto(t) {
+    const viejo = () => {
+      const ta = h('textarea', { style: { position: 'fixed', opacity: '0', top: '0' } }); ta.value = t; document.body.append(ta); ta.select();
+      try { document.execCommand('copy'); } catch { /* sin portapapeles */ } ta.remove();
+    };
+    try { navigator.clipboard.writeText(t).catch(viejo); } catch { viejo(); }
+  }
+  // Copia el prompt y abre Claude. Llamar SINCRÓNICAMENTE dentro del clic (si no, el navegador bloquea la ventana nueva).
+  function abrirClaude(prompt) {
+    copiarTexto(prompt);
+    const url = 'https://claude.ai/new?q=' + encodeURIComponent(prompt);
+    if (url.length <= 7000) { window.open(url, '_blank', 'noopener'); aviso('Abrí Claude con el prompt. También quedó copiado por si lo necesitas.', 'ok'); }
+    else { window.open('https://claude.ai/new', '_blank', 'noopener'); aviso('El prompt es largo: quedó copiado. Pégalo en Claude con Ctrl+V.', 'ok'); }
+  }
+  async function marcarTesteo(p) {
+    try {
+      await api('POST', `/api/producto/${encodeURIComponent(p.id)}/testeo`);
+    } catch (e) {
+      if (!noExiste(e)) { const m = errorTexto(e); if (m) aviso(m, 'error'); return; }
+      try { // motor sin la ruta nueva: lo marco como elegido de hoy en estado "testeo", conservando las notas
+        const dia = diaBogota();
+        const prev = (await cargarElegidos()).find((x) => x.dia === dia && Number(x.producto_id) === Number(p.id));
+        await api('POST', '/api/elegidos', { body: { dia, producto_id: p.id, estado: 'testeo', notas: (prev && prev.notas) || '' } });
+      } catch (e2) { const m = errorTexto(e2); if (m) aviso(m, 'error'); return; }
+    }
+    aviso('Marcado en TESTEO (queda en Elegidos de hoy).', 'ok');
+    if (S.vistas.elegidos) S.vistas.elegidos.sucia = true;
+    if (S.vistas.inicio) S.vistas.inicio.sucia = true;
+  }
+  function botonTesteo(p, obtenerA, clase = 'btn btn-testeo') {
+    return h('button', { type: 'button', class: clase, title: 'Marca el producto en TESTEO y abre Claude con ángulos, landing, Shopify y ofertas',
+      onclick: (e) => { e.stopPropagation(); const A = obtenerA(); abrirClaude(promptTesteo(p, A)); marcarTesteo(p); } }, 'TESTEO');
+  }
+  function botonAnalizar(p, obtenerA, clase = 'btn btn-sm') {
+    return h('button', { type: 'button', class: clase, title: 'Abre Claude con los datos del producto para llenar el análisis',
+      onclick: (e) => { e.stopPropagation(); abrirClaude(promptAnalizar(p, obtenerA())); } }, 'Analizar con Claude');
+  }
+
+  // ---- Modal ----
+  const dlgA = $('#analisis');
+  let anCtrl = null; let anVaciar = null; // anVaciar: guarda lo pendiente antes de cerrar
+  async function abrirAnalisis(id, previo) {
+    if ($('#ficha').open) $('#ficha').close();
+    if (anVaciar) anVaciar();
+    if (anCtrl) anCtrl.abort();
+    anCtrl = new AbortController(); const mi = anCtrl;
+    const body = $('#analisis-body');
+    vaciar(body, h('div', { class: 'skel', style: { height: '460px' } }));
+    if (!dlgA.open) dlgA.showModal();
+    dlgA.scrollTop = 0;
+    try {
+      const [p, an] = await Promise.all([
+        api('GET', `/api/producto/${encodeURIComponent(id)}`, { signal: mi.signal }).catch((e) => { if (previo && previo.nombre && !esAbort(e)) return previo; throw e; }),
+        leerAnalisis(id, mi.signal),
+      ]);
+      if (mi.signal.aborted) return;
+      vaciar(body, contenidoAnalisis({ ...(previo || {}), ...p }, an.datos || {}, an.meta || {}));
+    } catch (e) {
+      if (!esAbort(e)) vaciar(body, vacio('No se pudo abrir el análisis', errorTexto(e)));
+    }
+  }
+  $('#analisis-cerrar').addEventListener('click', () => dlgA.close());
+  dlgA.addEventListener('click', (e) => { if (e.target === dlgA) dlgA.close(); });
+  dlgA.addEventListener('close', () => { if (anVaciar) anVaciar(); if (anCtrl) anCtrl.abort(); if (S.tab === 'inicio' && S.vistas.inicio) { S.vistas.inicio.sucia = true; mostrarTab('inicio'); } });
+
+  function fotosDe(p) {
+    return [...new Set([p.imagen_url, ...lista(p.galeria).map((g) => (typeof g === 'string' ? g : g && (g.url || g.urlS3)))].filter((u) => urlSegura(u)))];
+  }
+  function galeriaGrande(p) {
+    const fotos = fotosDe(p); if (!fotos.length) fotos.push('');
+    let i = 0;
+    const img = h('img', { alt: p.nombre || '', referrerpolicy: 'no-referrer', decoding: 'async' });
+    const cuenta = h('span', { class: 'gal-cuenta' });
+    const zoom = h('a', { class: 'gal-zoom', target: '_blank', rel: 'noopener noreferrer', title: 'Abrir la foto en tamaño original' }, 'Ver original ↗');
+    const thumbs = h('div', { class: 'thumbs' });
+    const ir = (k) => {
+      i = (k + fotos.length) % fotos.length;
+      img.onerror = () => { img.onerror = null; img.src = SIN_FOTO; };
+      img.src = urlSegura(fotos[i]) || SIN_FOTO;
+      cuenta.textContent = `${i + 1} / ${fotos.length}`;
+      const u = urlSegura(fotos[i]);
+      if (/^https?:/i.test(u)) { zoom.href = u; zoom.hidden = false; } else { zoom.removeAttribute('href'); zoom.hidden = true; }
+      thumbs.querySelectorAll('button').forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)));
+    };
+    fotos.forEach((u, j) => thumbs.append(h('button', { type: 'button', 'aria-label': `Foto ${j + 1}`, onclick: () => ir(j) }, imagen(u, ''))));
+    const varias = fotos.length > 1;
+    const caja = h('div', { class: 'gal' },
+      h('div', { class: 'gal-main', tabindex: '0', 'aria-label': 'Galería de fotos. Usa las flechas del teclado para cambiar.',
+        onkeydown: (e) => { if (e.key === 'ArrowLeft') { ir(i - 1); e.preventDefault(); } if (e.key === 'ArrowRight') { ir(i + 1); e.preventDefault(); } } },
+      img,
+      varias && h('button', { type: 'button', class: 'gal-nav gal-prev', 'aria-label': 'Foto anterior', onclick: () => ir(i - 1) }, '‹'),
+      varias && h('button', { type: 'button', class: 'gal-nav gal-next', 'aria-label': 'Foto siguiente', onclick: () => ir(i + 1) }, '›'),
+      cuenta),
+      h('div', { class: 'gal-pie' }, h('span', { class: 'muted' }, varias ? `${fotos.length} fotos del producto` : '1 foto'), zoom),
+      varias ? thumbs : null);
+    ir(0);
+    return caja;
+  }
+
+  function contenidoAnalisis(p, datos, meta) {
+    const A = { ...datos };
+    let pend = {};
+    const estadoG = h('span', { class: 'guardado' });
+    const enviar = async () => {
+      const parcial = pend; pend = {};
+      if (!Object.keys(parcial).length) return;
+      estadoG.textContent = 'Guardando…';
+      try {
+        const donde = await guardarAnalisis(p.id, parcial);
+        estadoG.textContent = donde === 'motor' ? 'Guardado en tu USB ✓' : 'Guardado en este navegador (el motor aún no guarda análisis)';
+        estadoG.className = 'guardado' + (donde === 'motor' ? '' : ' medio');
+      } catch (e) { estadoG.textContent = ''; const m = errorTexto(e); if (m) aviso(m, 'error'); }
+    };
+    const enviarLuego = debounce(enviar, 800);
+    anVaciar = () => { if (Object.keys(pend).length) enviar(); };
+    const cambiar = (k, v) => { A[k] = v; pend[k] = v; estadoG.textContent = '…'; enviarLuego(); };
+
+    // Controles de la tabla
+    const txt = (k, ph, multi) => {
+      const el = h(multi ? 'textarea' : 'input', { class: 'input', placeholder: ph || '', rows: multi ? '2' : null, value: A[k] == null ? '' : String(A[k]) });
+      el.addEventListener('input', () => cambiar(k, el.value)); return el;
+    };
+    const entero = (k, ph) => {
+      const el = h('input', { class: 'input', type: 'number', min: '0', inputmode: 'numeric', placeholder: ph == null ? '' : String(ph), value: n(A[k]) == null ? '' : n(A[k]) });
+      el.addEventListener('input', () => cambiar(k, el.value === '' ? null : Math.round(Number(el.value)))); return el;
+    };
+    const sino = (k, booleano) => {
+      const val = A[k] === true || A[k] === 'sí' || A[k] === 'si' ? 'sí' : A[k] === false || A[k] === 'no' ? 'no' : '';
+      const el = selectDe([['', '—'], ['sí', 'Sí'], ['no', 'No']], val);
+      el.addEventListener('change', () => cambiar(k, el.value === '' ? null : booleano ? el.value === 'sí' : el.value)); return el;
+    };
+    const opciones = (k, ops) => { const el = selectDe([['', '—'], ...ops], A[k] || ''); el.addEventListener('change', () => cambiar(k, el.value || null)); return el; };
+    const fijo = (...kids) => h('div', { class: 'fijo' }, kids);
+    const fila = (t, ctrl, ayuda) => h('tr', null, h('th', { scope: 'row' }, t, ayuda ? h('small', null, ayuda) : null), h('td', null, ctrl));
+
+    // Calculadora (se crea primero porque el ticket depende del precio de venta)
+    const ticketEl = h('b');
+    const pintarTicket = (pv) => {
+      const t = ticketDe(pv);
+      vaciar(ticketEl, t ? h('span', { class: 'ticket ticket-' + t }, t[0].toUpperCase() + t.slice(1)) : '—', isFinite(pv) ? h('span', { class: 'muted' }, ` · precio ${copF(pv)}`) : null);
+      if (t && A.ticket !== t) cambiar('ticket', t);
+    };
+    const calc = calculadoraCOD(p, A.calc, (c) => cambiar('calc', c), pintarTicket);
+
+    const g = ganancia(p);
+    const angulos = editorAngulos(Array.isArray(A.angulos) ? A.angulos.map((x) => ({ tipo: x && x.tipo || '', frase: x && x.frase || '' })) : [], (l) => cambiar('angulos', l));
+    const tabla = h('table', { class: 'tabla-an' }, h('tbody', null,
+      fila('Producto', fijo(h('a', { href: DROPI_PRODUCTO(p.id), target: '_blank', rel: 'noopener noreferrer' }, p.nombre || `Producto ${p.id}`), h('span', { class: 'muted' }, ` · ID ${p.id}`))),
+      fila('Nombres comerciales', txt('nombres_comerciales', 'Cómo lo llaman otras tiendas')),
+      fila('Qué es', txt('que_es', 'En una frase, qué es el producto', true)),
+      fila('Precio proveedor', fijo(h('b', null, cop(p.costo)))),
+      fila('Precio sugerido proveedor', fijo(h('b', null, cop(p.sugerido)), g && g.dudoso ? h('span', { class: 'medio' }, ' · dudoso (> 10× el costo)') : null)),
+      fila('Proveedores', entero('proveedores_n', n(p.proveedores_foto) != null ? `${num(p.proveedores_foto)} por foto` : ''), n(p.proveedores_foto) != null ? `Por foto: ${p.proveedores_estimado ? '≈' : ''}${num(p.proveedores_foto)}` : null),
+      fila('Tiendas vendiendo', entero('tiendas_vendiendo')),
+      fila('Anuncios activos', entero('anuncios_activos', n(p.anuncios_activos) != null ? num(p.anuncios_activos) : '')),
+      fila('Días pautando', entero('dias_pautando')),
+      fila('¿Con landing?', sino('con_landing', true)),
+      fila('Disponibilidad', fijo(h('b', { class: claseStock(p.stock) }, `${num(p.stock)} unidades`), n(p.n_variantes) > 1 ? h('span', { class: 'muted' }, ` · ${num(p.n_variantes)} variantes`) : null,
+        n(p.mov7) != null ? h('span', { class: 'muted' }, ` · bajó ${num(p.mov7)} u. en 7 días (${num(p.dias_bajando_7 ?? 0)}/7 días)`) : null)),
+      fila('Ticket', fijo(ticketEl), 'Bajo < $100 mil · medio $100–200 mil · alto > $200 mil'),
+      fila('Efecto wow', txt('efecto_wow', '¿Qué sorprende al verlo?', true)),
+      fila('Percepción de valor', txt('percepcion_valor', '¿Parece que vale más de lo que cuesta?', true)),
+      fila('Necesidad que suple', txt('necesidad', 'Dolor o deseo que resuelve', true)),
+      fila('Quién compra', txt('quien_compra', 'A quién se le vende', true)),
+      fila('Cómo se vende', txt('como_se_vende', 'Formato del anuncio, demostración, oferta…', true)),
+      fila('Por qué lo compran', txt('por_que_compra', 'La razón de compra', true)),
+      fila('Palabras clave', txt('palabras_clave', 'Para buscar en la biblioteca y TikTok')),
+      fila('Precio competencia', entero('precio_competencia', '$')),
+      fila('Importar / desarrollar', opciones('importar_desarrollar', [['importar', 'Importar'], ['desarrollar', 'Desarrollar'], ['ya en Dropi', 'Ya está en Dropi']])),
+      fila('Anuncio cautivador', txt('anuncio_cautivador', 'Enlace o descripción del mejor anuncio')),
+      fila('¿Black? · ¿quemado? · ¿genérico?', h('div', { class: 'fila3' },
+        h('label', null, 'Black', sino('es_black')), h('label', null, 'Quemado', sino('quemado')), h('label', null, 'Genérico', sino('generico')))),
+      fila('Nicho', txt('nicho', 'Salud, hogar, mascotas…')),
+      fila('Veredicto', h('div', { class: 'veredicto' }, opciones('veredicto', [['testear', 'Testear'], ['no testear', 'No testear'], ['falta info', 'Falta info']]), txt('motivo', 'Motivo del veredicto', true))),
+      fila('Ángulos de venta', angulos)));
+
+    // Importar la respuesta de Claude (bloque JSON)
+    const pegado = h('textarea', { class: 'input', rows: '3', placeholder: 'Pega aquí la respuesta de Claude (con su bloque JSON) y toca Importar.' });
+    const importar = h('button', { type: 'button', class: 'btn btn-sm', onclick: () => {
+      const m = pegado.value.match(/\{[\s\S]*\}/);
+      let obj = null; try { obj = m ? JSON.parse(m[0]) : null; } catch { obj = null; }
+      if (!obj || typeof obj !== 'object') { aviso('No encontré un JSON válido en lo que pegaste.', 'error'); return; }
+      let k2 = 0;
+      for (const k of CAMPOS_ANALISIS) {
+        if (!(k in obj) || k === 'calc') continue;
+        let v = obj[k];
+        if (CAMPOS_ENTEROS.includes(k)) v = n(String(v).replace(/[^\d.-]/g, '')) == null ? null : Math.round(n(String(v).replace(/[^\d.-]/g, '')));
+        else if (k === 'angulos') v = Array.isArray(v) ? v.filter((x) => x && typeof x === 'object').map((x) => ({ tipo: String(x.tipo || ''), frase: String(x.frase || '') })) : [];
+        else if (k === 'enlaces') v = Array.isArray(v) ? v.filter((x) => x && urlSegura(x.url)).map((x) => ({ texto: String(x.texto || x.url), url: String(x.url) })) : [];
+        else if (k === 'con_landing') v = v === true || /^s[ií]/i.test(String(v)) ? true : v === false || /^no/i.test(String(v)) ? false : null;
+        else if (v != null && typeof v === 'object') continue;
+        else if (v != null) v = String(v);
+        pend[k] = v; A[k] = v; k2++;
+      }
+      if (!k2) { aviso('El JSON no trae campos del análisis.', 'error'); return; }
+      enviar().then(() => { aviso(`Importé ${k2} campos del análisis.`, 'ok'); vaciar($('#analisis-body'), contenidoAnalisis(p, A, meta)); });
+    } }, 'Importar');
+
+    const enlaces = Array.isArray(A.enlaces) ? A.enlaces.filter((x) => x && /^https?:/i.test(urlSegura(x.url))) : [];
+    return h('div', { class: 'an' },
+      h('div', { class: 'an-head' },
+        h('div', null,
+          h('h2', null, 'Análisis del producto'),
+          h('div', { class: 'ids' }, p.nombre || `Producto ${p.id}`, ` · ID ${p.id}`, meta && meta.actualizado ? ` · actualizado ${hace(meta.actualizado)}${meta.autor ? ` por ${meta.autor}` : ''}` : '')),
+        h('div', { class: 'acciones' },
+          botonTesteo(p, () => A, 'btn btn-testeo btn-grande'),
+          botonAnalizar(p, () => A, 'btn'),
+          h('a', { class: 'btn', href: DROPI_PRODUCTO(p.id), target: '_blank', rel: 'noopener noreferrer' }, 'Ver en Dropi ↗'),
+          estadoG)),
+      h('div', { class: 'an-top' },
+        h('div', null, galeriaGrande(p), enlacesBusqueda(p),
+          enlaces.length ? h('div', { class: 'enlaces' }, enlaces.map((x) => h('a', { class: 'btn btn-sm', href: urlSegura(x.url), target: '_blank', rel: 'noopener noreferrer' }, x.texto || 'Enlace'))) : null),
+        h('div', null, h('div', { class: 'bloque', style: { marginTop: 0 } }, h('h3', null, 'Calculadora COD'), calc))),
+      h('div', { class: 'bloque' }, h('h3', null, 'Tabla de la mentoría'), h('div', { class: 'tabla-wrap' }, tabla)),
+      h('div', { class: 'bloque' }, h('h3', null, 'Traer la respuesta de Claude'),
+        h('p', { class: 'muted', style: { margin: '0 0 8px', fontSize: '13px' } }, 'Toca “Analizar con Claude”, y cuando te responda copia todo y pégalo aquí: se llenan los campos de la tabla.'),
+        pegado, h('div', { style: { marginTop: '8px' } }, importar)));
+  }
+
+  function editorAngulos(lst, alCambiar) {
+    const caja = h('div', { class: 'angulos' });
+    const tipos = h('datalist', { id: 'tipos-angulo' }, ['Dolor', 'Deseo', 'Beneficio', 'Emocional', 'Lógico', 'Regalo', 'Urgencia', 'Autoridad', 'Comparación'].map((t) => h('option', { value: t })));
+    const pintar = () => {
+      vaciar(caja, tipos, lst.map((a, i) => {
+        const tipo = h('input', { class: 'input', list: 'tipos-angulo', placeholder: 'Tipo', value: a.tipo });
+        const frase = h('input', { class: 'input', placeholder: 'Frase del ángulo', value: a.frase });
+        tipo.addEventListener('input', () => { a.tipo = tipo.value; alCambiar(lst.map((x) => ({ ...x }))); });
+        frase.addEventListener('input', () => { a.frase = frase.value; alCambiar(lst.map((x) => ({ ...x }))); });
+        return h('div', { class: 'angulo' }, tipo, frase, h('button', { type: 'button', class: 'btn btn-xs', 'aria-label': 'Quitar ángulo', onclick: () => { lst.splice(i, 1); alCambiar(lst.map((x) => ({ ...x }))); pintar(); } }, '×'));
+      }), h('button', { type: 'button', class: 'btn btn-xs', onclick: () => { lst.push({ tipo: '', frase: '' }); pintar(); caja.querySelector('.angulo:last-of-type input')?.focus(); } }, '+ Agregar ángulo'));
+    };
+    pintar();
+    return caja;
+  }
+
+  function calculadoraCOD(p, guardado, alGuardar, alPv) {
+    const c = { ...CALC_DEF, ...(guardado && typeof guardado === 'object' ? guardado : {}) };
+    const prov = n(p.costo) || 0;
+    const out = {};
+    const salida = (k) => (out[k] = h('b'));
+    const entrada = (k, etq, suf) => {
+      const el = h('input', { class: 'input', type: 'number', min: '0', step: suf === '%' ? '1' : '500', inputmode: 'numeric', value: c[k] });
+      el.addEventListener('input', () => { c[k] = el.value === '' ? CALC_DEF[k] : Number(el.value); recalcular(true); });
+      return h('label', { class: 'campo' }, etq + (suf ? ` (${suf})` : ''), el);
+    };
+    const pvIn = h('input', { class: 'input pv', type: 'number', min: '0', step: '100', inputmode: 'numeric', value: n(c.pv) ?? '' });
+    pvIn.addEventListener('change', () => { const v = n(pvIn.value); c.pv = v && v > 0 ? arriba100(v) : null; pvIn.value = c.pv ?? ''; recalcular(true); });
+    pvIn.addEventListener('input', () => { const v = n(pvIn.value); c.pv = v && v > 0 ? v : null; recalcular(false); });
+    const usarSug = h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { const r = calcularCOD({ ...c, pv: null }, prov); if (isFinite(r.sugerido)) { c.pv = arriba100(r.sugerido); pvIn.value = c.pv; recalcular(true); } } }, 'Usar sugerido');
+    const ofertas = h('tbody');
+    const guardarLuego = debounce(() => alGuardar({ ...c }), 400);
+    function recalcular(guardarYa) {
+      const r = calcularCOD(c, prov);
+      out.fleteDev.textContent = copF(r.fleteDev); out.cpaCost.textContent = copF(r.cpaCost); out.costos.textContent = copF(r.costos);
+      out.sugerido.textContent = copF(r.sugerido); out.utilidad.textContent = copF(r.utilidad);
+      out.utilidad.className = r.utilidad > 0 ? 'bueno' : 'malo';
+      out.pct.textContent = isFinite(r.pctUtilidad) ? `${r.pctUtilidad.toFixed(1).replace('.', ',')} %` : '—';
+      out.pct.className = r.pctUtilidad >= n(c.util) ? 'bueno' : r.pctUtilidad > 0 ? 'medio' : 'malo';
+      out.breakeven.textContent = copF(r.breakeven);
+      pvIn.placeholder = isFinite(r.sugerido) ? `Sugerido ${FMT_N.format(arriba100(r.sugerido))}` : '';
+      vaciar(ofertas, r.ofertas.map((o) => h('tr', null, h('td', null, `${o.u} ${o.u === 1 ? 'unidad' : 'unidades'}`), h('td', { class: 'num' }, o.u === 1 ? '—' : `${o.desc} %`),
+        h('td', { class: 'num' }, copF(o.valor)), h('td', { class: 'num ' + (o.utilidad > 0 ? 'bueno' : 'malo') }, copF(o.utilidad)))));
+      if (n(c.efec) <= n(c.canc)) out.cpaCost.textContent = 'efectividad ≤ cancelados';
+      alPv(r.pv);
+      if (guardarYa) guardarLuego();
+    }
+    const caja = h('div', { class: 'calc' },
+      h('div', { class: 'calc-prov' }, 'Precio proveedor: ', h('b', null, cop(prov))),
+      h('div', { class: 'calc-in' },
+        entrada('flete', 'Flete', '$'), entrada('cpa', 'CPA', '$'), entrada('util', 'Utilidad buscada', '%'),
+        entrada('efec', 'Efectividad', '%'), entrada('canc', 'Cancelados', '%'), entrada('aj', 'Ajuste ofertas', '$'),
+        entrada('d2', 'Desc. 2 unidades', '%'), entrada('d3', 'Desc. 3 unidades', '%')),
+      h('div', { class: 'calc-out' },
+        h('div', null, h('small', null, 'Flete con devolución'), salida('fleteDev')),
+        h('div', null, h('small', null, 'CPA costeado'), salida('cpaCost')),
+        h('div', null, h('small', null, 'Costos totales'), salida('costos')),
+        h('div', null, h('small', null, 'Precio sugerido'), salida('sugerido'))),
+      h('div', { class: 'calc-pv' }, h('label', { class: 'campo' }, 'Precio de venta (se redondea hacia arriba a 100)', pvIn), usarSug),
+      h('div', { class: 'calc-out' },
+        h('div', null, h('small', null, 'Utilidad real'), salida('utilidad')),
+        h('div', null, h('small', null, '% utilidad'), salida('pct')),
+        h('div', null, h('small', null, 'CPA breakeven'), salida('breakeven'))),
+      h('table', { class: 'tabla var-tabla' }, h('thead', null, h('tr', null, h('th', null, 'Oferta'), h('th', { class: 'num' }, 'Desc.'), h('th', { class: 'num' }, 'Valor'), h('th', { class: 'num' }, 'Utilidad'))), ofertas));
+    recalcular(false);
+    return caja;
+  }
+
+  // ================= Vista: Inicio =================
+  const Inicio = (() => {
+    let panel, bMov, bAn, ctrl;
+    function montar(root) {
+      panel = h('div'); bMov = h('section', { class: 'inicio-bloque' }); bAn = h('section', { class: 'inicio-bloque' });
+      root.append(panel, bMov, bAn);
+    }
+    // Motor sin /api/inicio: arma lo mismo con /api/buscar (y /api/destacados si existe).
+    async function respaldo(signal) {
+      const base = { stock_min: 90, excluir: 'Sex Shop', prov_max: 4, por: 12, pagina: 0, orden: 'mov' };
+      let items = itemsDe(await api('GET', '/api/buscar', { query: { ...base, solo: 'sostenido' }, signal }));
+      const listo = items.length > 0;
+      if (!listo) items = itemsDe(await api('GET', '/api/buscar', { query: { ...base, solo: 'movimiento' }, signal }));
+      const vistos = new Set(); // un producto por grupo de foto (aprox.: por nombre)
+      items = items.filter((p) => { const k = p.grupo ?? String(p.nombre || '').toLowerCase().slice(0, 24); if (vistos.has(k)) return false; vistos.add(k); return true; }).slice(0, 5);
+      let an = [];
+      try { an = itemsDe(await api('GET', '/api/destacados', { query: { fuente: 'anuncios' }, signal })); } catch { /* aún no existe */ }
+      return { ultima_completa: S.estado && S.estado.ultima_completa, dias_historial: null, respaldo: true,
+        movimiento: { listo, dias_faltan: null, items: items.map((p) => ({ ...p, preliminar: !listo })) }, anuncios: { items: an } };
+    }
+    async function cargar() {
+      if (ctrl) ctrl.abort();
+      ctrl = new AbortController(); const mi = ctrl;
+      pintarPanel(null);
+      const esq = () => h('div', { class: 'grid grid-5' }, Array.from({ length: 5 }, () => h('div', { class: 'skel skel-card' })));
+      vaciar(bMov, h('h2', null, '5 de posible testeo · movimiento de stock'), esq());
+      vaciar(bAn, h('h2', null, '5 viables · biblioteca de anuncios'), esq());
+      let d;
+      try { d = await api('GET', '/api/inicio', { signal: mi.signal }); }
+      catch (e) {
+        if (esAbort(e)) return;
+        if (noExiste(e)) { try { d = await respaldo(mi.signal); } catch (e2) { if (!esAbort(e2)) vaciar(bMov, vacio('No se pudo cargar el inicio', errorTexto(e2))); return; } }
+        else { vaciar(bMov, vacio('No se pudo cargar el inicio', errorTexto(e), h('button', { type: 'button', class: 'btn', onclick: cargar }, 'Reintentar'))); vaciar(bAn); return; }
+      }
+      if (mi.signal.aborted) return;
+      d = d && typeof d === 'object' ? d : {};
+      pintarPanel(d);
+      pintarMov(d.movimiento || {});
+      pintarAn(d.anuncios || {});
+    }
+    function pintarPanel(d) {
+      const est = S.estado || {};
+      const ult = (d && d.ultima_completa) || est.ultima_completa;
+      const dh = d ? n(d.dias_historial) : null;
+      vaciar(panel, h('div', { class: 'usb-panel ok' },
+        h('div', { class: 'usb-panel-icono' }, h('span', { class: 'dot' })),
+        h('div', null,
+          h('h1', null, 'USB conectada · lista para trabajar'),
+          h('p', null, 'Última actualización: ', h('b', null, ult ? fmtFechaHora(ult) : 'todavía no hay un barrido completo'),
+            ult && diaBogota(parseFecha(ult) || new Date(0)) !== diaBogota() ? h('span', { class: 'viejo' }, ' (no es de hoy)') : null),
+          dh != null ? h('p', null, dh >= 5 ? `Historial de stock: ${num(dh)} días (completo)` : `Historial de stock: día ${num(Math.max(0, dh))} de 5`,
+            h('span', { class: 'hist-barra', 'aria-hidden': 'true' }, Array.from({ length: 5 }, (_, i) => h('i', { class: i < dh ? 'on' : null })))) : null,
+          S.syncCorriendo ? h('p', { class: 'muted' }, 'Se está actualizando el catálogo (barra de arriba). Mientras tanto ves la data anterior.') : null)));
+    }
+    function pintarMov(m) {
+      const items = itemsDe(m).slice(0, 5);
+      const faltan = n(m.dias_faltan);
+      vaciar(bMov,
+        h('div', { class: 'inicio-head' }, h('h2', null, '5 de posible testeo · movimiento de stock'),
+          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => Buscador.buscarTexto('', { solo: 'sostenido', orden: 'mov' }) }, 'Ver más en el Buscador')),
+        h('p', { class: 'muted inicio-sub' }, m.criterio ? String(m.criterio) : 'Stock ≥ 90 · sin Sex Shop · ≤ 4 proveedores por foto · el stock bajó al menos 5 de los últimos 7 días. Ordenados por unidades vendidas.'),
+        m.listo === false ? h('div', { class: 'aviso-suave' }, faltan != null && faltan > 0
+          ? `Preliminar: faltan ${num(faltan)} ${faltan === 1 ? 'día' : 'días'} de historial para confirmar el movimiento sostenido. Por ahora ves los que más unidades bajaron.`
+          : 'Preliminar: aún no hay 5 días de historial. Por ahora ves los que más unidades bajaron.') : null,
+        items.length ? h('div', { class: 'grid grid-5' }, items.map((it, i) => tarjetaInicio(it, i + 1, m.listo === false)))
+          : vacio('Aún no hay productos con movimiento', 'Conecta la USB todos los días: el movimiento se mide comparando el stock de cada día.'));
+    }
+    function pintarAn(a) {
+      const items = itemsDe(a).slice(0, 5);
+      vaciar(bAn,
+        h('div', { class: 'inicio-head' }, h('h2', null, '5 viables · biblioteca de anuncios'),
+          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => abrirClaude(promptAnuncios()) }, 'Pedir a Claude')),
+        h('p', { class: 'muted inicio-sub' }, a.dia ? `Análisis de anuncios del ${fmtDia(a.dia)}.` : 'Productos con anuncios activos de 5 a 8 días, elegidos por Claude al revisar la Biblioteca de anuncios.'),
+        items.length ? h('div', { class: 'grid grid-5' }, items.map((it, i) => tarjetaInicio(it, i + 1, false)))
+          : vacio('Aún no hay análisis de anuncios hoy', 'Pídele a Claude que revise la Biblioteca de anuncios y elija los 5 de hoy.',
+            h('button', { type: 'button', class: 'btn btn-primary', onclick: () => abrirClaude(promptAnuncios()) }, 'Pedir a Claude')));
+    }
+    function tarjetaInicio(it, idx, preliminar) {
+      const p = it && it.producto && typeof it.producto === 'object' ? { ...it.producto } : { ...(it || {}) };
+      if (p.id == null && it && it.producto_id != null) p.id = it.producto_id;
+      const A = { ...(analisisLocal(p.id) || {}), ...datosAnalisis(it && it.analisis), ...(it && it.producto ? datosAnalisis(p.analisis) : {}) };
+      const lineas = [['Qué es', A.que_es], ['A quién', A.quien_compra], ['Cómo se vende', A.como_se_vende], ['Por qué', A.por_que_compra]];
+      const tiene = lineas.some(([, v]) => v);
+      const abrir = () => abrirAnalisis(p.id, p);
+      return h('article', { class: 'card card-inicio', tabindex: '0', 'aria-label': p.nombre || 'Producto', onclick: abrir, onkeydown: (e) => { if (e.key === 'Enter') abrir(); } },
+        h('div', { class: 'card-img' }, imagen(p.imagen_url, p.nombre),
+          h('div', { class: 'tags' }, h('span', { class: 'tag' }, `#${idx}`), (preliminar || it.preliminar) && h('span', { class: 'tag tag-pre' }, 'Preliminar'),
+            A.veredicto && h('span', { class: 'tag tag-ver' }, String(A.veredicto))),
+          h('div', { class: 'insignia' }, insignia(p.insignia)), botonLupa(p)),
+        h('div', { class: 'card-body' },
+          h('h3', { class: 'card-title', title: p.nombre || '' }, p.nombre || `Producto ${p.id}`),
+          h('div', { class: 'precio' }, h('span', { class: 'costo' }, cop(p.costo)), n(p.sugerido) != null && h('span', { class: 'sug' }, 'Sug. ', cop(p.sugerido))),
+          h('div', { class: 'muted', style: { fontSize: '12.5px' } }, `Stock ${num(p.stock)}`, n(p.mov7) != null ? ` · bajó ${num(p.mov7)} u. en 7 d` : '', n(p.dias_bajando_7) != null ? ` · ${num(p.dias_bajando_7)}/7 días` : ''),
+          it && it.nota ? h('div', { class: 'nota' }, String(it.nota)) : null,
+          tiene ? h('dl', { class: 'cuatro' }, lineas.flatMap(([t, v]) => [h('dt', null, t), h('dd', null, v ? String(v) : '—')]))
+            : h('p', { class: 'muted sin-an' }, 'Sin análisis todavía.'),
+          h('div', { class: 'card-acc' },
+            tiene ? h('button', { type: 'button', class: 'btn btn-xs btn-lupa', onclick: (e) => { e.stopPropagation(); abrir(); } }, iconoLupa(13), ' Lupa')
+              : botonAnalizar(p, () => A, 'btn btn-xs btn-primary'),
+            botonTesteo(p, () => A, 'btn btn-xs btn-testeo'))));
+    }
+    return { montar, cargar };
+  })();
+
   // ================= Registro de vistas =================
-  const VISTAS = { viables: Viables, buscar: Buscador, mercado: Mercado, elegidos: Elegidos, proveedores: Proveedores };
+  const VISTAS = { inicio: Inicio, viables: Viables, buscar: Buscador, mercado: Mercado, elegidos: Elegidos, proveedores: Proveedores };
 
   // ================= Botones del encabezado =================
   const guia = $('#guia');
@@ -1152,7 +1679,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sondear(); });
 
   // ================= Arranque =================
-  S.tab = tabDeHash() || leer('tab', 'viables');
+  S.tab = tabDeHash() || 'inicio'; // al abrir sin pestaña, siempre Inicio
   if (!location.hash) history.replaceState(null, '', '#' + S.tab);
   mostrarTab(S.tab);
   if (DEMO) {
