@@ -7,7 +7,7 @@
 <meta name="description" content="Bitácora: catálogo propio de Dropi Colombia para encontrar productos viables.">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/svg+xml" href="assets/icono.svg">
-<link rel="stylesheet" href="assets/app.css?v=3">
+<link rel="stylesheet" href="assets/app.css?v=4">
 </head>
 <body>
 <header class="top">
@@ -57,20 +57,18 @@
         <circle cx="60" cy="94" r="7" fill="#fff" class="pulse"/>
       </svg>
       <h1>Conecta tu USB y abre <code>Iniciar.bat</code></h1>
-      <p class="muted">Esta página está en internet, pero tu catálogo vive en tu USB. En cuanto abras Iniciar.bat, se conecta sola.</p>
+      <p class="muted">Esta página está en internet; tu catálogo vive en tu USB.</p>
       <ol class="pasos">
         <li>Conecta la USB <strong>BITACORA</strong> al computador.</li>
-        <li>Ábrela y haz doble clic en <strong>Iniciar.bat</strong>.</li>
-        <li>Espera unos segundos: aquí aparecerán tus productos.</li>
+        <li>Ábrela y haz doble clic en <strong>Iniciar.bat</strong>: la bitácora se abre sola con tus productos.</li>
+        <li>Si ya lo hiciste, pulsa el botón:</li>
       </ol>
-      <p class="reintento" id="reintento">Buscando el motor…</p>
-      <details class="ayuda" open>
-        <summary>¿Ya lo abriste y no conecta?</summary>
+      <p><a class="btn primario" id="abrir-usb" href="http://127.0.0.1:8765/" style="display:inline-block;padding:12px 22px;border-radius:10px;background:#2563eb;color:#fff;font-weight:600;text-decoration:none">Abrir mi bitácora con la USB</a></p>
+      <p class="reintento" id="reintento"></p>
+      <details class="ayuda">
+        <summary>¿El botón no abre nada?</summary>
         <ul>
-          <li>Si el navegador pregunta si esta página puede <strong>acceder a dispositivos de tu red local</strong> (o “buscar y conectarse a dispositivos de tu red local”), toca <strong>Permitir</strong>. Así la bitácora puede leer tu USB.</li>
-          <li>En <strong>Brave</strong>: toca el ícono del león o el candado junto a la dirección y permite el <em>acceso a la red local / localhost</em> para este sitio (o baja los escudos solo aquí). Luego recarga la página.</li>
-          <li>En <strong>Chrome</strong>: candado → Configuración del sitio → <em>Red local</em> → Permitir. Luego recarga.</li>
-          <li>Revisa que la ventana del motor siga abierta. Si la cerraste, vuelve a abrir <strong>Iniciar.bat</strong> en la USB.</li>
+          <li>Revisa que la USB esté conectada y vuelve a abrir <strong>Iniciar.bat</strong>. Espera unos segundos y pulsa el botón otra vez.</li>
         </ul>
       </details>
     </div>
@@ -93,6 +91,6 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="drop-overlay" id="drop-overlay" hidden><div>Suelta la foto para buscar productos parecidos</div></div>
 
-<script src="assets/app.js?v=3"></script>
+<script src="assets/app.js?v=4"></script>
 </body>
 </html>
