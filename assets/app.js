@@ -217,12 +217,18 @@
       $('#usb-txt').textContent = 'Abre tu bitácora con la USB';
       return;
     }
-    let est = null;
-    try { est = await api('GET', '/api/estado', { timeout: 4000 }); } catch { est = null; }
-    if (est && typeof est === 'object' && est.ok !== false) await alConectar(est);
-    else alDesconectar();
+    // Tolerante: el motor puede tardar mientras guarda o indexa. Solo "desconectada" tras 3 fallos seguidos.
+    let est = null; const t0 = Date.now();
+    try { est = await api('GET', '/api/estado', { timeout: 10000 }); } catch { est = null; }
+    const ok = !!est && typeof est === 'object' && est.ok !== false;
+    if (ok) { S.fallos = 0; S.lento = Date.now() - t0 > 3000; await alConectar(est); }
+    else {
+      S.fallos = (S.fallos || 0) + 1;
+      if (S.fallos >= 3) { S.lento = false; alDesconectar(); }
+      else if (S.conectado) { S.lento = true; pintarEstado(); }
+    }
     const corriendo = est && ((est.sync && est.sync.corriendo) || (est.fotos && est.fotos.corriendo));
-    const espera = !S.conectado ? 3000 : corriendo ? 2500 : 10000;
+    const espera = !ok ? (S.fallos < 3 ? 2000 : 3000) : corriendo ? 2500 : 10000;
     if (!S.conectado) cuentaAtras(espera);
     pollTimer = setTimeout(sondear, document.hidden && S.conectado ? 30000 : espera);
   }
@@ -259,10 +265,9 @@
       aviso('Catálogo actualizado.', 'ok');
       for (const v of Object.values(S.vistas)) v.sucia = true;
       cargarCategorias();
-      if (S.esperaNovedades) { // terminó "Buscar novedades": mostrar los nuevos en Inicio
+      if (S.esperaNovedades) { // terminó "Buscar novedades": mostrar la pestaña Novedades
         S.esperaNovedades = false;
-        if (S.tab !== 'inicio') location.hash = '#inicio'; else mostrarTab('inicio', true);
-        setTimeout(() => { const nv = $('#novedades'); if (nv) nv.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 1500);
+        if (S.tab !== 'novedades') location.hash = '#novedades'; else mostrarTab('novedades', true);
       } else mostrarTab(S.tab, true);
     }
   }
@@ -283,12 +288,13 @@
       usb.dataset.estado = S.conectado === false ? 'off' : 'buscando';
       $('#usb-txt').textContent = S.conectado === false ? 'USB desconectada' : 'Buscando USB…';
       $('#sync').hidden = true; $('#aviso-login').hidden = true;
-      $('#btn-novedades').hidden = true; $('#btn-pausar').hidden = true;
+      $('#btn-novedades').hidden = true; $('#btn-pausar').hidden = true; $('#btn-actualizar').hidden = true;
       $('#meta-extra').textContent = '';
       return; // conserva "Última actualización" de la conexión anterior
     }
-    usb.dataset.estado = 'ok';
-    $('#usb-txt').textContent = 'USB conectada';
+    usb.dataset.estado = S.lento ? 'ocupada' : 'ok';
+    $('#usb-txt').textContent = S.lento ? 'USB ocupada (actualizando)' : 'USB conectada';
+    usb.title = S.lento ? 'El motor está ocupado (guardando o actualizando el catálogo) y responde lento. No desconectes la USB.' : 'Estado de tu USB.';
     // Última actualización
     const ult = $('#ultima');
     const hoy = est.ultima_completa && diaBogota(parseFecha(est.ultima_completa) || new Date(0)) === diaBogota();
@@ -333,6 +339,8 @@
     $('#aviso-login').hidden = !est.necesita_login;
     $('#btn-pausar').hidden = !sy.corriendo;
     $('#btn-novedades').hidden = !!sy.corriendo || !!est.necesita_login;
+    const ba = $('#btn-actualizar'); const completa = !!sy.corriendo && sy.tipo === 'completa';
+    ba.hidden = !!est.necesita_login; ba.disabled = completa; ba.textContent = completa ? 'Actualizando catálogo…' : 'Actualizar catálogo';
   }
 
   async function cargarCategorias() {
@@ -352,7 +360,7 @@
   }
 
   // ================= Navegación =================
-  const TABS = ['inicio', 'buscar', 'analizados', 'testeados'];
+  const TABS = ['inicio', 'buscar', 'novedades', 'analizados', 'testeados'];
   function tabDeHash() { const t = location.hash.replace('#', '').split('/')[0]; return TABS.includes(t) ? t : null; }
   function mostrarTab(tab, forzar = false) {
     if (!TABS.includes(tab)) tab = 'inicio';
@@ -430,6 +438,8 @@
       h('div', { class: 'insignia' }, insignia(p.insignia))),
     h('div', { class: 'card-body' },
       h('h3', { class: 'card-title', title: p.nombre || '' }, p.nombre || `Producto ${p.id}`),
+      opc.nota ? h('div', { class: 'nota' }, opc.nota) : null,
+      opc.extra || null,
       h('div', { class: 'precio' },
         h('span', { class: 'costo', title: 'Costo proveedor' }, cop(p.costo)),
         n(p.sugerido) != null && h('span', { class: 'sug' }, 'Sug. ', cop(p.sugerido))),
@@ -487,7 +497,7 @@
   // Grilla paginada reutilizable
   function crearResultados(cont, onTotal) {
     let ctrl = null;
-    return async function cargar({ titulo, consulta, pagina = 0, ir, encabezado, vacioEl, local }) {
+    return async function cargar({ titulo, consulta, pagina = 0, ir, encabezado, vacioEl, local, tarjetaDe }) {
       if (ctrl) ctrl.abort();
       ctrl = new AbortController(); const miCtrl = ctrl;
       const viejo = cont.querySelector('.grid');
@@ -504,7 +514,7 @@
           h('div', { class: 'res-head' },
             h('div', null, total ? [h('strong', null, num(total)), ' ', titulo, items.length < total ? ` · mostrando ${num(desde + 1)}–${num(desde + items.length)}` : ''] : null),
             encabezado || null),
-          items.length ? h('div', { class: 'grid' }, items.map((p) => tarjeta(p))) : (vacioEl || vacio('Sin resultados', 'Prueba con otros filtros.')),
+          items.length ? h('div', { class: 'grid' }, items.map((p) => (tarjetaDe ? tarjetaDe(p) : tarjeta(p)))) : (vacioEl || vacio('Sin resultados', 'Prueba con otros filtros.')),
           paginador(total, pagina, por, (i) => { ir(i); window.scrollTo({ top: 0, behavior: 'smooth' }); }));
       } catch (e) {
         if (esAbort(e)) return;
@@ -1063,7 +1073,7 @@
     const lk = (href, txt, titulo) => h('a', { class: 'btn btn-sm', href, target: '_blank', rel: 'noopener noreferrer', title: titulo }, txt);
     return h('div', { class: 'enlaces' },
       lk(`https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=CO&q=${encodeURIComponent(corto)}&search_type=keyword_unordered&media_type=all`, 'Biblioteca de anuncios (CO)', 'Anuncios activos en Colombia'),
-      lk(`https://www.tiktok.com/search?q=${encodeURIComponent(corto)}`, 'TikTok', 'Buscar en TikTok'),
+      lk(`https://www.tiktok.com/search/video?q=${encodeURIComponent(corto)}`, 'TikTok', 'Buscar en TikTok'),
       img && /^https?:/i.test(img) ? lk(`https://lens.google.com/uploadbyurl?url=${encodeURIComponent(img)}`, 'Google Lens', 'Buscar la foto en Google Lens') : null,
       lk(`https://listado.mercadolibre.com.co/${encodeURIComponent(corto.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]/g, '').trim().replace(/\s+/g, '-'))}`, 'Mercado Libre', 'Buscar en Mercado Libre Colombia'));
   }
@@ -1471,6 +1481,8 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   function opcionValida(k, v) {
     if (v == null || v === '') return null;
     if (v === true) v = 'Sí'; if (v === false) v = 'No';
+    if (typeof v === 'number') v = k === 'competidores' ? catCompetidores(v) : k === 'proveedores_cat' ? catProveedores(v) : v;
+    if (v == null) return null;
     const t = sinTilde(v);
     const op = HOJA_PILDORAS[k][1].find(([val, txt]) => sinTilde(val) === t || sinTilde(txt) === t);
     return op ? op[0] : null;
@@ -1605,6 +1617,49 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     return b;
   }
 
+  // ---- v13: proveedor con insignia, ⟳ proveedores y ⟳ competidores en la hoja ----
+  function etiquetaProveedor(p) {
+    const pr = p.proveedor && typeof p.proveedor === 'object' ? p.proveedor : {};
+    const id = pr.id ?? p.proveedor_id;
+    const nombre = pr.nombre || p.proveedor_nombre;
+    const ins = pr.insignia || p.insignia;
+    return h('span', { class: 'prov-tag' },
+      h('span', { class: 'prov-nom', title: id != null ? `Proveedor ID ${id}` : null }, nombre ? String(nombre) : id != null ? `ID ${id}` : 'Proveedor sin dato'),
+      insignia(ins) || h('span', { class: 'insig insig-ninguna' }, nombre || id == null ? 'Sin verificar' : 'sin dato de insignia'));
+  }
+  const ICONO_WA = () => s('svg', { viewBox: '0 0 24 24', width: 14, height: 14, 'aria-hidden': 'true', class: 'ico-wa' },
+    s('path', { d: 'M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .2-1.3c-.1-.1-.3-.2-.5-.3z', fill: 'currentColor' }));
+  const catProveedores = (t) => (t == null || t < 1 ? null : t >= 5 ? '5 o más' : String(Math.round(t)));
+  const catCompetidores = (t) => (t == null ? null : t < 2 ? 'Menos de 2' : t <= 5 ? '2 a 5' : 'Más de 5');
+  // Lista desplegable con los proveedores encontrados por el recuento
+  function listaProveedores(r) {
+    const provs = Array.isArray(r.proveedores) ? r.proveedores : [];
+    const dud = Array.isArray(r.dudosos) ? r.dudosos : [];
+    const nDud = Array.isArray(r.dudosos) ? dud.length : n(r.dudosos) || 0;
+    const filaP = (x, dudoso) => h('li', { class: dudoso ? 'dudoso' : null },
+      h('div', { class: 'lp-top' }, h('b', null, x.nombre ? String(x.nombre) : x.proveedor_id != null ? `Proveedor ${x.proveedor_id}` : 'Proveedor'), ' ', insignia(x.insignia),
+        dudoso ? h('span', { class: 'tag-dudoso', title: x.motivo ? String(x.motivo) : 'Mismo precio exacto y misma foto: puede ser el mismo dueño' }, 'dudoso') : null),
+      h('div', { class: 'muted' }, [x.nombre_producto ? String(x.nombre_producto) : null, x.producto_id != null ? `ID ${x.producto_id}` : null,
+        n(x.costo) != null ? cop(x.costo) : null, n(x.stock) != null ? `stock ${num(x.stock)}` : null,
+        n(x.similitud) != null ? `similitud ${Math.round(n(x.similitud) <= 1 ? n(x.similitud) * 100 : n(x.similitud))} %` : null].filter(Boolean).join(' · ')));
+    return h('details', { class: 'lista-det' },
+      h('summary', null, `${num(n(r.total) ?? provs.length)} proveedores encontrados${nDud ? ` · ${num(nDud)} dudosos` : ''}`),
+      provs.length || dud.length ? h('ul', null, provs.map((x) => filaP(x, !!x.dudoso)), dud.map((x) => (typeof x === 'object' ? filaP(x, true) : null)))
+        : h('p', { class: 'muted' }, 'El motor no devolvió el detalle.'));
+  }
+  function listaAnunciantes(lista) {
+    if (!Array.isArray(lista) || !lista.length) return null;
+    return h('details', { class: 'lista-det' }, h('summary', null, `${num(lista.length)} anunciantes encontrados`),
+      h('ul', null, lista.map((a) => {
+        const u = urlSegura(a.url);
+        const wa = /whats|wa\.me|mensaje/i.test(String(a.destino || ''));
+        return h('li', null,
+          h('div', { class: 'lp-top' }, u ? h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, String(a.nombre || u)) : h('b', null, String(a.nombre || 'Anunciante')),
+            ' ', h('span', { class: 'tag-dest' + (wa ? ' wa' : '') }, wa ? [ICONO_WA(), ' WhatsApp'] : 'Landing')),
+          a.desde ? h('div', { class: 'muted' }, `Anuncia desde ${fmtDia(a.desde)}`) : null);
+      })));
+  }
+
   function contenidoAnalisis(p, datos, meta) {
     const A = { ...datos };
     const defs = defaultsHoja(p, A);
@@ -1677,12 +1732,64 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     const pintarSug = () => { const r = calcularCOD({ ...CALC_DEF, ...(A.calc || {}) }, n(p.costo) || 0); sugEl.textContent = copF(r.sugerido); };
     pintarSug();
 
+    // ⟳ proveedores: recuento en todo el catálogo (rápido)
+    const provDet = h('div', { class: 'det-hoja' });
+    const reProv = h('button', { type: 'button', class: 'btn btn-xs btn-re', title: 'Volver a contar proveedores en todo el catálogo (foto, nombre y SKU)', 'aria-label': 'Volver a contar proveedores' }, '⟳');
+    reProv.addEventListener('click', () => conCarga(reProv, '⟳', async () => {
+      try {
+        const r = await api('POST', `/api/producto/${encodeURIComponent(p.id)}/proveedores/recontar`, { timeout: 60000 });
+        const tot = n(r && r.total) ?? (Array.isArray(r && r.proveedores) ? r.proveedores.length : null);
+        const cat = catProveedores(tot);
+        if (cat && pildoras.proveedores_cat) { pildoras.proveedores_cat.sel.value = cat; pildoras.proveedores_cat.pintar(); cambiar('proveedores_cat', cat); }
+        vaciar(provDet, listaProveedores(r || {}));
+      } catch (e) {
+        vaciar(provDet, h('small', { class: 'muted' }, noExiste(e) ? 'Recontar proveedores: aún no disponible en tu motor.' : errorTexto(e)));
+      }
+    }));
+    // ⟳ competidores: trabajo de Claude con la biblioteca de anuncios (asíncrono)
+    const compDet = h('div', { class: 'det-hoja' });
+    const compProg = h('div', { class: 'ia-progreso mini', role: 'status' });
+    const reComp = h('button', { type: 'button', class: 'btn btn-xs btn-re', title: 'Claude cuenta los competidores en la biblioteca de anuncios (landing y WhatsApp)', 'aria-label': 'Contar competidores con Claude' }, '⟳');
+    const pintarComp = (landing, wa, lista) => {
+      vaciar(compDet,
+        landing != null || wa != null ? h('div', { class: 'comp-cifras' },
+          landing != null ? h('span', { class: 'comp-land' }, `${num(landing)} ${landing === 1 ? 'tienda' : 'tiendas'} a landing`) : null,
+          wa != null ? h('span', { class: 'comp-wa', title: 'Anunciantes que venden por WhatsApp' }, ICONO_WA(), ` WhatsApp: ${num(wa)}`) : null) : null,
+        listaAnunciantes(lista));
+    };
+    pintarComp(n(A.competidores_landing ?? (typeof A.competidores === 'number' ? A.competidores : null)), n(A.competidores_whatsapp), A.competidores_detalle);
+    const claveComp = `competidores.${p.id}`;
+    const seguirComp = () => {
+      const t = TRAB[claveComp]; if (!t) return;
+      reComp.disabled = true;
+      oirTrabajo(claveComp, (a) => vaciar(compProg, h('span', { class: 'spin', 'aria-hidden': 'true' }), textoAvance(a, 'Claude está buscando competidores en la biblioteca de anuncios')));
+      t.promesa.then((r) => {
+        vaciar(compProg);
+        const x = (r && (r.resultado || r)) || {};
+        const landing = n(x.landing); const wa = n(x.whatsapp);
+        const lista = Array.isArray(x.anunciantes) ? x.anunciantes : [];
+        alActualizar({ competidores_landing: landing, competidores_whatsapp: wa, competidores_detalle: lista });
+        pintarComp(landing, wa, lista);
+        const cat = catCompetidores(landing);
+        if (cat && pildoras.competidores) { pildoras.competidores.sel.value = cat; pildoras.competidores.pintar(); cambiar('competidores', cat); }
+      }, (e) => vaciar(compProg, avisoIA(noExiste(e) ? { texto: 'Contar competidores: aún no disponible en tu motor.' } : textoIA(e))))
+        .finally(() => { reComp.disabled = false; });
+    };
+    reComp.addEventListener('click', () => {
+      correrTrabajo(claveComp, (av) => lanzarTrabajo(claveComp, '/api/ia/competidores', av, { producto_id: p.id })).catch(() => { /* se muestra abajo */ });
+      seguirComp();
+    });
+    setTimeout(() => { // retomar un conteo que seguía corriendo (después de montar la hoja)
+      if (TRAB[claveComp]) seguirComp();
+      else { const pend = trabajoPendiente(claveComp); if (pend) { correrTrabajo(claveComp, (av) => seguirTrabajo(claveComp, pend.id, av)).catch(() => {}); seguirComp(); } }
+    }, 0);
+
     const hoja = h('table', { class: 'hoja' }, h('tbody', null,
-      fila('PRECIO PROVEEDOR', h('b', null, cop(p.costo))),
-      fila('¿CANTIDAD DE PROVEEDORES?', pildora('proveedores_cat'), n(p.proveedores_foto) != null ? h('small', { class: 'muted' }, ` Por foto: ${p.proveedores_estimado ? '≈' : ''}${num(p.proveedores_foto)}`) : null),
+      fila('PRECIO PROVEEDOR', h('b', null, cop(p.costo)), ' ', etiquetaProveedor(p)),
+      fila('¿CANTIDAD DE PROVEEDORES?', pildora('proveedores_cat'), ' ', reProv, n(p.proveedores_foto) != null ? h('small', { class: 'muted' }, ` Por foto: ${p.proveedores_estimado ? '≈' : ''}${num(p.proveedores_foto)}`) : null, provDet),
       fila('PRECIO DE VENTA SUGERIDO', sugEl, h('small', { class: 'muted' }, ' (de la calculadora)')),
       fila('PRECIO DE VENTA REAL', pvReal),
-      fila('¿CANTIDAD DE COMPETIDORES?', pildora('competidores')),
+      fila('¿CANTIDAD DE COMPETIDORES?', pildora('competidores'), ' ', reComp, compProg, compDet),
       fila('PRECIO COMPETENCIA', entero('precio_competencia', '$')),
       fila('¿SE PUEDE IMPORTAR O DESARROLLAR?', pildora('importar')),
       fila('TICKET', pildora('ticket')),
@@ -1768,7 +1875,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           estadoG)),
       iaMsg,
       h('div', { class: 'an-top' },
-        h('div', null, galeriaGrande(p), enlacesBusqueda(p)),
+        h('div', null, galeriaGrande(p), enlacesBusqueda(p), bloqueStock(p.id, false)),
         h('div', null,
           h('div', { class: 'hoja-wrap' }, hoja, resBar),
           h('div', { class: 'acciones' }, h('button', { type: 'button', class: 'btn', onclick: () => Calc.abrir() }, iconoCalc(16), ' Abrir calculadora')))),
@@ -1988,7 +2095,301 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     return { montar, cargar };
   }
   const Analizados = vistaHojas('analizados');
-  const Testeados = vistaHojas('testeados');
+
+  // ================= Gráfica de stock de 8 días (SVG propio) =================
+  const cacheStock = new Map();
+  function stockSimulado(id) { // solo en demo, si la ruta aún no existe
+    let x = (Number(id) || 7) % 9973; const rnd = () => ((x = (x * 9301 + 49297) % 233280) / 233280);
+    let st = 120 + Math.round(rnd() * 400); const dias = [];
+    for (let i = 7; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 86400000);
+      const sin = rnd() < 0.1;
+      const baja = rnd() < 0.75 ? Math.round(rnd() * 40) : -Math.round(rnd() * 15);
+      const prev = st; st = Math.max(0, st - baja);
+      dias.push({ fecha: diaBogota(d), stock: sin ? null : st, bajada: Math.max(0, prev - st) });
+    }
+    return { dias, simulado: true };
+  }
+  function stockDe(id) {
+    if (!cacheStock.has(id)) {
+      cacheStock.set(id, api('GET', `/api/producto/${encodeURIComponent(id)}/stock`, { query: { dias: 8 } })
+        .catch((e) => { if (noExiste(e) && DEMO) return stockSimulado(id); cacheStock.delete(id); throw e; }));
+    }
+    return cacheStock.get(id);
+  }
+  function graficaStock(dias, mini) {
+    const W = mini ? 240 : 360, H = mini ? 92 : 170;
+    const top = mini ? 14 : 20, bot = mini ? 16 : 22, izq = mini ? 2 : 34, der = 2;
+    const ch = H - top - bot, cw = W - izq - der;
+    const vals = dias.map((d) => n(d.stock));
+    const max = Math.max(1, ...vals.filter((v) => v != null));
+    const paso = cw / Math.max(1, dias.length); const bw = paso * 0.62;
+    const y = (v) => top + ch - (v / max) * ch;
+    const kids = [];
+    if (!mini) {
+      for (const f of [0, 0.5, 1]) {
+        const v = Math.round(max * f);
+        kids.push(s('line', { x1: izq, x2: W - der, y1: y(v), y2: y(v), class: 'g-eje' }), s('text', { x: izq - 5, y: y(v) + 3, class: 'g-y', 'text-anchor': 'end' }, num(v)));
+      }
+    } else kids.push(s('line', { x1: izq, x2: W - der, y1: top + ch, y2: top + ch, class: 'g-eje' }));
+    dias.forEach((d, i) => {
+      const x = izq + i * paso + (paso - bw) / 2; const v = vals[i];
+      const [, mm, dd] = String(d.fecha || '').slice(0, 10).split('-');
+      const etiqueta = dd && mm ? `${dd}/${mm}` : '';
+      const tip = `${etiqueta}: ${v == null ? 'sin dato' : num(v) + ' unidades'}${n(d.bajada) ? ` · bajó ${num(d.bajada)}` : ''}`;
+      if (v == null) {
+        kids.push(s('rect', { x, y: top + ch * 0.35, width: bw, height: ch * 0.65, rx: 3, class: 'g-sin' }, s('title', null, tip)),
+          s('text', { x: x + bw / 2, y: top + ch * 0.35 - 3, class: 'g-num g-sin-t', 'text-anchor': 'middle' }, mini ? '—' : 'sin dato'));
+      } else {
+        const hh = Math.max(1.5, (v / max) * ch);
+        kids.push(s('rect', { x, y: top + ch - hh, width: bw, height: hh, rx: 3, class: n(d.bajada) > 0 ? 'g-bar g-baja' : 'g-bar' }, s('title', null, tip)),
+          s('text', { x: x + bw / 2, y: top + ch - hh - 3, class: 'g-num', 'text-anchor': 'middle' }, mini && v >= 10000 ? `${Math.round(v / 1000)}k` : num(v)));
+      }
+      kids.push(s('text', { x: x + bw / 2, y: H - (mini ? 4 : 6), class: 'g-x', 'text-anchor': 'middle' }, etiqueta));
+    });
+    return s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'g-stock' + (mini ? ' mini' : ''), role: 'img', 'aria-label': 'Stock de los últimos 8 días' }, kids);
+  }
+  function bajadaTotal(dias) {
+    let t = 0;
+    dias.forEach((d, i) => {
+      if (n(d.bajada) != null) t += Math.max(0, n(d.bajada));
+      else if (i > 0 && n(dias[i - 1].stock) != null && n(d.stock) != null) t += Math.max(0, n(dias[i - 1].stock) - n(d.stock));
+    });
+    return t;
+  }
+  // Bloque que se llena solo (en mini, cuando la tarjeta se ve en pantalla)
+  function bloqueStock(id, mini) {
+    const caja = h('div', { class: 'stock8' + (mini ? ' mini' : '') }, mini ? null : h('h3', null, 'Stock de los últimos 8 días'), h('div', { class: 'skel g-skel' }));
+    if (id == null) { caja.replaceChildren(); return caja; }
+    const cargar = () => stockDe(id).then((r) => {
+      const dias = (Array.isArray(r) ? r : r && Array.isArray(r.dias) ? r.dias : []).slice(-8);
+      if (!dias.length) { vaciar(caja, mini ? null : h('h3', null, 'Stock de los últimos 8 días'), h('p', { class: 'muted g-pie' }, 'Aún no hay historial de stock de este producto.')); return; }
+      const b = bajadaTotal(dias);
+      vaciar(caja, mini ? null : h('h3', null, 'Stock de los últimos 8 días'), graficaStock(dias, mini),
+        h('p', { class: 'g-pie' }, b > 0 ? ['Bajó ', h('b', null, num(b)), b === 1 ? ' unidad' : ' unidades', ' en 8 días'] : 'No bajó en estos 8 días',
+          r && r.simulado ? h('span', { class: 'muted' }, ' (demo)') : null));
+    }).catch((e) => {
+      vaciar(caja, mini ? null : h('h3', null, 'Stock de los últimos 8 días'),
+        h('p', { class: 'muted g-pie' }, noExiste(e) ? 'Gráfica de stock: aún no disponible en tu motor.' : (errorTexto(e) || 'No se pudo cargar el stock.')));
+    });
+    if (mini && 'IntersectionObserver' in window) {
+      const io = new IntersectionObserver((ents) => { if (ents.some((x) => x.isIntersecting)) { io.disconnect(); cargar(); } }, { rootMargin: '200px' });
+      setTimeout(() => io.observe(caja), 0);
+    } else cargar();
+    return caja;
+  }
+
+  // ================= Trabajos largos de Claude en el motor (mercado, métricas de Meta Ads) =================
+  // POST devuelve {trabajo_id}; GET /api/ia/trabajo/{id} da {estado, progreso?, mensaje?, resultado?}. Si recargas la página, se retoma.
+  const TRABAJO_LISTO = ['listo', 'terminado', 'completado', 'hecho', 'ok', 'exito'];
+  const TRABAJO_ERROR = ['error', 'fallo', 'fallido', 'cancelado'];
+  const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+  const TRAB = {}; // clave → { avance, promesa, oyentes }
+  const trabajoPendiente = (clave) => { const t = leer('trabajo.' + clave, null); return t && t.id != null ? t : null; };
+  async function seguirTrabajo(clave, id, alAvance) {
+    const ini = (trabajoPendiente(clave) || {}).inicio || Date.now();
+    guardar('trabajo.' + clave, { id, inicio: ini });
+    let fallos = 0;
+    try {
+      for (;;) {
+        let r;
+        try { r = await api('GET', `/api/ia/trabajo/${encodeURIComponent(id)}`, { timeout: 15000 }); fallos = 0; }
+        catch (e) {
+          if (e && e.status === 404) throw new ApiError('El motor ya no tiene ese trabajo (¿se reinició?). Vuelve a intentarlo.', 410);
+          if (e && e.status && e.status !== 503) throw e;
+          if (++fallos > 20) throw new ApiError('Perdí contacto con el motor mientras Claude trabajaba. Vuelve a intentarlo.', 504);
+          await pausa(5000); continue; // USB ocupada: sigo esperando
+        }
+        r = r && typeof r === 'object' ? r : {};
+        const est = sinTilde(r.estado || r.status || '');
+        alAvance({ ...r, seg: Math.round((Date.now() - ini) / 1000) });
+        if (TRABAJO_LISTO.includes(est)) return r;
+        if (TRABAJO_ERROR.includes(est)) throw new ApiError(String(r.mensaje || r.error || 'Claude no pudo terminar el trabajo.'), 502, r.error || null);
+        if (Date.now() - ini > 25 * 60000) throw new ApiError('El trabajo lleva más de 25 minutos. Revisa el motor e intenta otra vez.', 504);
+        await pausa(4000);
+      }
+    } finally { guardar('trabajo.' + clave, null); }
+  }
+  async function lanzarTrabajo(clave, ruta, alAvance, body) {
+    alAvance({ seg: 0, mensaje: 'Iniciando…' });
+    const r = await api('POST', ruta, { timeout: 30000, body });
+    const id = r && (r.trabajo_id ?? r.id ?? (r.trabajo && r.trabajo.id));
+    if (id == null) return r; // el motor respondió de una vez
+    return seguirTrabajo(clave, id, alAvance);
+  }
+  function correrTrabajo(clave, iniciar) {
+    if (TRAB[clave]) return TRAB[clave].promesa;
+    const t = TRAB[clave] = { avance: { seg: 0 }, oyentes: new Set() };
+    const notificar = (a) => { t.avance = a; t.oyentes.forEach((f) => f(a)); };
+    t.promesa = (async () => { try { return await iniciar(notificar); } finally { delete TRAB[clave]; } })();
+    return t.promesa;
+  }
+  function oirTrabajo(clave, f) { const t = TRAB[clave]; if (t) { t.oyentes.add(f); f(t.avance); } }
+  function textoAvance(a, base) {
+    const seg = n(a.seg) || 0; const m = Math.floor(seg / 60), s = seg % 60;
+    let pct = n(a.progreso ?? a.porcentaje);
+    if (pct != null && pct > 0 && pct <= 1 && !Number.isInteger(pct)) pct *= 100;
+    const det = a.mensaje || a.paso || a.detalle;
+    return `${base} · ${m ? `${m} min ` : ''}${s} s${pct != null ? ` · ${Math.round(pct)} %` : ''}${det ? ` · ${det}` : ''}`;
+  }
+  // Botón + línea de progreso enlazados a un trabajo (sobreviven a que la vista se vuelva a pintar).
+  function controlTrabajo({ clave, ruta, texto, trabajando, alTerminar }) {
+    const prog = h('div', { class: 'ia-progreso', role: 'status' });
+    const btn = h('button', { type: 'button', class: 'btn btn-primary' }, texto);
+    const enCurso = (a) => { btn.disabled = true; vaciar(prog, h('span', { class: 'spin', 'aria-hidden': 'true' }), textoAvance(a, trabajando)); };
+    const vincular = () => {
+      const t = TRAB[clave]; if (!t) return;
+      btn.disabled = true; oirTrabajo(clave, enCurso);
+      t.promesa.then(() => vaciar(prog), (e) => vaciar(prog, avisoIA(textoIA(e)))).finally(() => { btn.disabled = false; });
+    };
+    const iniciar = (retomar) => {
+      correrTrabajo(clave, (av) => (retomar ? seguirTrabajo(clave, retomar.id, av) : lanzarTrabajo(clave, ruta, av)))
+        .then((r) => alTerminar(r)).catch(() => { /* el error se muestra en la línea de progreso */ });
+      vincular();
+    };
+    btn.addEventListener('click', () => iniciar(null));
+    if (TRAB[clave]) vincular();
+    else { const pend = trabajoPendiente(clave); if (pend) iniciar(pend); }
+    return { btn, prog };
+  }
+
+  // ================= Vista: Novedades =================
+  const Novedades = (() => {
+    let tipo = leer('nov.tipo', 'nuevo'); let dias = n(leer('nov.dias', 7)) || 7; let pagina = 0;
+    let cont, cargarRes, chips, expl;
+    const TIPOS = [['nuevo', 'Nuevos en Dropi'], ['restock', 'Volvieron a tener stock']];
+    const EXPLICA = {
+      nuevo: 'Productos que de verdad no existían en Dropi: ni la misma foto ni un nombre casi igual en otro proveedor. Las fichas resubidas y el mismo producto con otro proveedor no cuentan.',
+      restock: 'Productos que estaban agotados (stock 0) o inactivos y volvieron a tener stock.',
+    };
+    function marcar() {
+      chips.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.k === tipo)));
+      expl.textContent = EXPLICA[tipo];
+    }
+    function montar(root) {
+      chips = h('div', { class: 'chips' }, TIPOS.map(([k, t]) => h('button', { type: 'button', class: 'chip', dataset: { k },
+        onclick: () => { tipo = k; guardar('nov.tipo', k); pagina = 0; marcar(); cargar(); } }, t)));
+      const selDias = selectDe([['1', 'Último día'], ['3', 'Últimos 3 días'], ['7', 'Últimos 7 días'], ['30', 'Últimos 30 días']], String(dias),
+        { 'aria-label': 'Periodo', onchange: (e) => { dias = Number(e.target.value); guardar('nov.dias', dias); pagina = 0; cargar(); } });
+      expl = h('p', { class: 'muted nov-expl' });
+      cont = h('div');
+      root.append(
+        h('div', { class: 'view-head' },
+          h('div', null, h('h1', null, 'Novedades'), h('p', null, 'Se revisan solas cada 15 min mientras la USB está conectada. Con los filtros de la mentoría: stock ≥ 90, sin Sex Shop, ≤ 4 proveedores por foto.')),
+          h('button', { type: 'button', class: 'btn btn-sm', title: 'Revisa en Dropi solo lo nuevo ahora mismo', onclick: buscarNovedades }, 'Buscar novedades ahora')),
+        h('div', { class: 'nov-barra' }, chips, selDias), expl, cont);
+      marcar();
+      cargarRes = crearResultados(cont);
+    }
+    function tarjetaNovedad(it) {
+      const p = it && it.producto && typeof it.producto === 'object' ? { ...it.producto } : { ...(it || {}) };
+      if (p.id == null && it.producto_id != null) p.id = it.producto_id;
+      const t = it.tipo || tipo;
+      const f = it.fecha_detectado || it.detectado;
+      const pend = it.pendiente_foto || /pendiente/i.test(String(it.motivo || ''));
+      const nota = [t === 'restock' ? 'Volvió a tener stock' : 'Nuevo en Dropi', f ? fmtFechaHora(f) : '', it.motivo && !pend ? String(it.motivo) : '', pend ? 'pendiente de confirmar por foto' : '']
+        .filter(Boolean).join(' · ');
+      return tarjeta(p, { nota, extra: t === 'restock' ? bloqueStock(p.id, true) : null });
+    }
+    function cargar() {
+      if (!cont) return;
+      return cargarRes({
+        titulo: tipo === 'nuevo' ? 'productos nuevos en Dropi' : 'productos que volvieron a tener stock', pagina,
+        consulta: async (signal) => {
+          try { return await api('GET', '/api/novedades', { query: { tipo, dias, pagina, por: POR_PAGINA }, signal }); }
+          catch (e) { if (noExiste(e)) throw new ApiError('Aún no disponible: tu motor todavía no tiene esta sección de novedades.', 404); throw e; }
+        },
+        ir: (i) => { pagina = i; cargar(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+        tarjetaDe: tarjetaNovedad,
+        vacioEl: vacio(tipo === 'nuevo' ? 'No hay productos nuevos en este periodo' : 'Ningún producto volvió a tener stock en este periodo', 'Prueba con un periodo más largo o toca «Buscar novedades ahora».'),
+      });
+    }
+    return { montar, cargar };
+  })();
+
+  // ================= Vista: Testeados (campañas de Meta Ads) =================
+  const Testeados = (() => {
+    let cont, ctrl, ctl;
+    const val = (it, ...ks) => { for (const k of ks) { const v = k.split('.').reduce((o, x) => (o == null ? o : o[x]), it); if (v != null && v !== '') return v; } return null; };
+    async function respaldo(signal) { // motor sin la ruta: lo marcado con TESTEO en este navegador / elegidos
+      const el = (await cargarElegidos()).filter((e) => e.estado === 'testeo').sort((a, b) => b.dia.localeCompare(a.dia));
+      if (signal && signal.aborted) return { items: [] };
+      const items = await Promise.all(el.map(async (e) => {
+        const p = e.producto && typeof e.producto === 'object' ? e.producto : await obtenerProducto(e.producto_id).catch(() => ({ id: e.producto_id }));
+        return { producto: { ...p, id: p.id ?? e.producto_id }, producto_id: p.id ?? e.producto_id, primera_fecha: e.dia };
+      }));
+      return { total: items.length, items, respaldo: true };
+    }
+    function fila(it) {
+      const pr = it.producto && typeof it.producto === 'object' ? it.producto : null;
+      const pid = it.producto_id ?? (pr && pr.id) ?? (it.testeo ? it.id : null);
+      const datos = { ...(pid != null ? analisisLocal(pid) || {} : {}), ...datosAnalisis(it.analisis || (pr && pr.analisis)) };
+      const camps = (Array.isArray(it.campanas) ? it.campanas : Array.isArray(it['campañas']) ? it['campañas'] : [])
+        .map((c) => (typeof c === 'string' ? c : c && (c.name || c.nombre))).filter(Boolean).map(String);
+      const nombre = pid == null ? (camps[0] || val(it, 'nombre', 'clave_producto') || 'Campaña sin nombre') : (val(it, 'producto.nombre', 'nombre') || `Producto ${pid}`);
+      const costo = n(val(it, 'precio_proveedor', 'costo', 'producto.costo'));
+      const pv = n(val(it, 'precio_venta', 'precio_venta_real')) ?? n(datos.precio_venta_real) ?? n((datos.calc || {}).pv);
+      const vendio = n(val(it, 'vendio', 'compras')); const pagos = n(val(it, 'pagos_iniciados')); const gasto = n(val(it, 'gasto'));
+      const f1 = val(it, 'primera_fecha', 'testeo.dia'); const f2 = val(it, 'ultima_fecha');
+      const p = { ...(pr || {}), id: pid, nombre, imagen_url: val(it, 'imagen_url', 'foto', 'producto.imagen_url'), costo };
+      const abrir = pid != null ? () => abrirAnalisis(pid, p) : null;
+      const cifra = (v, fmt = num) => (v == null ? '—' : fmt(v));
+      return h('tr', { class: pid == null ? 'sin-enlazar' : null, tabindex: abrir ? '0' : null, onclick: abrir, onkeydown: abrir ? (e) => { if (e.key === 'Enter') abrir(); } : null },
+        h('td', { class: 'l-foto' }, imagen(p.imagen_url, '')),
+        h('td', { class: 'l-nombre' }, h('div', { class: 'n', title: nombre }, nombre),
+          h('div', { class: 'muted' }, pid != null ? `ID ${pid}` : 'Sin enlazar a un producto de Dropi'),
+          camps.length && pid != null ? h('div', { class: 'muted camps', title: camps.join('\n') }, `Campañas: ${camps.slice(0, 2).join(' · ')}${camps.length > 2 ? ` y ${camps.length - 2} más` : ''}`) : null,
+          camps.length > 1 && pid == null ? h('div', { class: 'muted camps', title: camps.join('\n') }, `${camps.length} campañas`) : null),
+        h('td', { class: 'num', 'data-t': 'Precio proveedor' }, cifra(costo, cop)),
+        h('td', { class: 'num', 'data-t': 'Precio venta' }, cifra(pv, cop)),
+        h('td', { class: 'num fuerte', 'data-t': 'Vendió' }, cifra(vendio)),
+        h('td', { class: 'num', 'data-t': 'Pagos iniciados' }, cifra(pagos)),
+        h('td', { class: 'num', 'data-t': 'Gasto' }, cifra(gasto, cop)),
+        h('td', { class: 'l-fecha', 'data-t': 'Fechas' }, f1 ? fmtDia(f1) : '—', f2 && String(f2).slice(0, 10) !== String(f1 || '').slice(0, 10) ? ` – ${fmtDia(f2)}` : ''),
+        h('td', { class: 'l-acc' }, pid != null ? botonAnalisis(p) : null));
+    }
+    function montar(root) {
+      cont = h('div');
+      ctl = controlTrabajo({
+        clave: 'metricas', ruta: '/api/ia/metricas', texto: 'Actualizar métricas de Meta Ads',
+        trabajando: 'Claude está leyendo tus campañas en Meta Ads (solo lectura)',
+        alTerminar: () => { aviso('Métricas de Meta Ads actualizadas.', 'ok'); guardar('metricasUltimo', new Date().toISOString()); if (S.tab === 'testeados') cargar(); else if (S.vistas.testeados) S.vistas.testeados.sucia = true; },
+      });
+      root.append(h('div', { class: 'view-head' },
+        h('div', null, h('h1', null, 'Testeados'),
+          h('p', null, 'Los productos que de verdad testeaste, con lo que dicen tus campañas de Meta Ads: «Vendió» son las compras y «Pagos iniciados» los pagos que empezaron.')),
+        ctl.btn), ctl.prog, cont);
+    }
+    async function cargar() {
+      if (ctrl) ctrl.abort();
+      ctrl = new AbortController(); const mi = ctrl;
+      vaciar(cont, h('div', { class: 'skel', style: { height: '240px', borderRadius: '12px' } }));
+      let r;
+      try { r = await api('GET', '/api/testeados', { signal: mi.signal }); }
+      catch (e) {
+        if (esAbort(e)) return;
+        if (noExiste(e)) { try { r = await respaldo(mi.signal); } catch (e2) { if (!esAbort(e2)) vaciar(cont, vacio('No se pudo cargar la lista', errorTexto(e2))); return; } }
+        else { vaciar(cont, vacio('No se pudo cargar la lista', errorTexto(e), h('button', { type: 'button', class: 'btn', onclick: cargar }, 'Reintentar'))); return; }
+      }
+      if (mi.signal.aborted) return;
+      const items = itemsDe(r);
+      const total = n(r && r.total) ?? items.length;
+      const suma = (k1, k2) => items.reduce((a, it) => a + (n(it[k1] ?? it[k2]) || 0), 0);
+      const act = (r && r.actualizado) || leer('metricasUltimo', null);
+      vaciar(cont,
+        h('div', { class: 'res-head' },
+          h('div', null, h('strong', null, num(total)), ' productos testeados',
+            items.length ? [' · gasto total ', h('b', null, cop(suma('gasto'))), ' · vendió ', h('b', null, num(suma('vendio', 'compras')))] : null),
+          r && r.respaldo ? h('span', { class: 'muted', style: { fontSize: '12.5px' } }, 'Métricas de Meta Ads aún no disponibles en tu motor: ves lo que marcaste con TESTEO.')
+            : act ? h('span', { class: 'muted', style: { fontSize: '12.5px' } }, `Métricas actualizadas: ${fmtFechaHora(act)}`) : null),
+        items.length
+          ? h('div', { class: 'lista-hojas lista-testeados' }, h('table', null,
+            h('thead', null, h('tr', null, ['', 'Producto', 'Precio proveedor', 'Precio venta', 'Vendió', 'Pagos iniciados', 'Gasto', 'Fechas', ''].map((t) => h('th', { scope: 'col' }, t)))),
+            h('tbody', null, items.map(fila))))
+          : vacio('Aún no hay productos testeados', 'Toca «Actualizar métricas de Meta Ads» para traer tus campañas con gasto.'));
+    }
+    return { montar, cargar };
+  })();
 
   // ================= Vista: Inicio =================
   // "Buscar novedades": baja solo lo nuevo de Dropi; al terminar, Inicio muestra los nuevos que cumplen los criterios.
@@ -1996,9 +2397,18 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     try {
       await api('POST', '/api/sync/novedades');
       S.esperaNovedades = true;
-      aviso('Buscando productos nuevos en Dropi… Cuando termine te los muestro en Inicio.');
+      aviso('Buscando productos nuevos en Dropi… Cuando termine te los muestro en Novedades.');
       setTimeout(sondear, 600);
     } catch (e) { const m = errorTexto(e); if (m) aviso(m, 'error'); }
+  }
+  const TXT_ACTUALIZAR = 'Se actualiza solo: catálogo completo 1 vez al día y novedades cada 15 min mientras la USB esté conectada. Este botón fuerza una actualización completa ahora (≈40 min).';
+  async function actualizarCatalogo() {
+    if (S.syncCorriendo && S.estado && S.estado.sync && S.estado.sync.tipo === 'completa') { aviso('Ya se está actualizando: mira el avance en la barra de arriba.'); return; }
+    try {
+      const r = await api('POST', '/api/sync/completa');
+      aviso(r && (r.ya_corriendo || r.corriendo) ? 'Ya se estaba actualizando: mira el avance en la barra de arriba.' : 'Empezó la actualización completa del catálogo (≈40 min). Puedes seguir usando la bitácora.', 'ok');
+      setTimeout(sondear, 600);
+    } catch (e) { const m = noExiste(e) ? 'Aún no disponible: tu motor todavía no tiene este botón.' : errorTexto(e); if (m) aviso(m, 'error'); }
   }
   const Inicio = (() => {
     let panel, bMerc, bMov, bAn, bNov, ctrl;
@@ -2008,7 +2418,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       panel = h('div');
       bMerc = h('section', { class: 'inicio-bloque mercado-ia' });
       bMov = h('section', { class: 'inicio-bloque' }); bAn = h('section', { class: 'inicio-bloque' });
-      bNov = h('section', { class: 'inicio-bloque', id: 'novedades' });
+      bNov = h('section', { class: 'inicio-bloque', id: 'inicio-novedades' });
       root.append(panel, bMerc, bMov, bAn, bNov);
     }
     // Motor sin /api/inicio: arma lo mismo con /api/buscar (y /api/destacados si existe).
@@ -2058,10 +2468,11 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
             ult && diaBogota(parseFecha(ult) || new Date(0)) !== diaBogota() ? h('span', { class: 'viejo' }, ' (no es de hoy)') : null),
           dh != null ? h('p', null, dh >= 5 ? `Historial de stock: ${num(dh)} días (completo)` : `Historial de stock: día ${num(Math.max(0, dh))} de 5`,
             h('span', { class: 'hist-barra', 'aria-hidden': 'true' }, Array.from({ length: 5 }, (_, i) => h('i', { class: i < dh ? 'on' : null })))) : null,
-          S.syncCorriendo ? h('p', { class: 'muted' }, 'Se está actualizando el catálogo (barra de arriba). Mientras tanto ves la data anterior.') : null)));
+          S.syncCorriendo ? h('p', { class: 'muted' }, 'Se está actualizando el catálogo (barra de arriba). Mientras tanto ves la data anterior.') : null,
+          h('p', { class: 'muted act-txt' }, TXT_ACTUALIZAR, ' ', h('button', { type: 'button', class: 'btn btn-xs', disabled: S.syncCorriendo, onclick: actualizarCatalogo }, 'Actualizar catálogo')))));
     }
-    // ---- Análisis de mercado: claude.ai con el prompt de la metodología + "Pegar resultado" ----
-    let vistos = []; // IDs ya analizados o destacados: van en el prompt para no repetir
+    // ---- Análisis de mercado con 1 clic: el motor corre Claude Code (solo lectura en Meta Ads y Dropi) ----
+    let vistos = []; // IDs ya analizados o destacados: van en el prompt del plan B
     let ultimoEl = null; let diaAnuncios = null;
     function pintarUltimo() {
       if (!ultimoEl) return;
@@ -2078,13 +2489,28 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     }
     function pintarMercado(signal) {
       ultimoEl = h('div', { class: 'ped-estado' });
-      const pegarCaja = h('div', { class: 'pegar-mercado', hidden: true });
-      const btn = h('button', { type: 'button', class: 'btn btn-primary btn-mercado', onclick: () => abrirClaude(promptAnuncios(vistos)) }, 'Análisis de mercado · biblioteca de anuncios');
-      const pegar = h('button', { type: 'button', class: 'btn', onclick: () => { pegarCaja.hidden = !pegarCaja.hidden; if (!pegarCaja.hidden) { if (!pegarCaja.firstChild) montarPegar(pegarCaja); pegarCaja.querySelector('textarea').focus(); } } }, 'Pegar resultado');
-      vaciar(bMerc, h('div', { class: 'mercado-caja' },
-        h('div', { class: 'mercado-btns' }, btn, pegar),
-        h('div', null, h('p', { class: 'muted' }, 'Abre Claude con el prompt de la metodología: revisa la biblioteca de anuncios (necesidad validada con anuncios de 8+ días) y busca en tu catálogo productos similares que nadie pauta. Cuando te responda, copia todo, toca «Pegar resultado» y guarda los 5.'), ultimoEl)),
+      const ctl = controlTrabajo({
+        clave: 'mercado', ruta: '/api/ia/mercado', texto: 'Análisis de mercado · biblioteca de anuncios',
+        trabajando: 'Claude está revisando la biblioteca de anuncios y tu catálogo (tarda de 5 a 15 min; puedes seguir usando la bitácora)',
+        alTerminar: () => {
+          guardar('mercadoUltimo', new Date().toISOString());
+          aviso('Listo el análisis de mercado: los productos quedaron en «Viables por biblioteca de anuncios».', 'ok');
+          if (S.tab === 'inicio') cargar(); else if (S.vistas.inicio) S.vistas.inicio.sucia = true;
+        },
+      });
+      ctl.btn.classList.add('btn-mercado');
+      const pegarCaja = h('div', { class: 'pegar-mercado' });
+      const planB = h('details', { class: 'plan-b' }, h('summary', null, 'Más detalle · plan B (hacerlo a mano en claude.ai)'),
+        h('p', { class: 'muted' }, 'Si el análisis automático falla: abre Claude con el prompt de la metodología, copia toda su respuesta y pégala aquí.'),
+        h('div', { class: 'acciones' }, h('button', { type: 'button', class: 'btn btn-sm', onclick: () => abrirClaude(promptAnuncios(vistos)) }, 'Abrir claude.ai con el prompt')),
         pegarCaja);
+      planB.addEventListener('toggle', () => { if (planB.open && !pegarCaja.firstChild) montarPegar(pegarCaja); });
+      vaciar(bMerc, h('div', { class: 'mercado-caja' },
+        h('div', { class: 'mercado-btns' }, ctl.btn),
+        h('div', null,
+          h('p', { class: 'muted' }, 'Un clic: Claude revisa la biblioteca de anuncios de Colombia (un anuncio activo con 8+ días valida la necesidad) y busca en tu catálogo productos similares que nadie pauta, con stock ≥ 90 y ≤ 4 proveedores por foto. Los deja abajo con su análisis.'),
+          ultimoEl)),
+        ctl.prog, planB);
       pintarUltimo();
       cargarVistos(signal);
     }
@@ -2152,24 +2578,19 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       });
       caja.append(h('h3', null, 'Pegar resultado del análisis de mercado'), ta, h('div', { style: { marginTop: '8px' } }, revisar), res);
     }
-    // ---- Novedades ----
+    // ---- Resumen de novedades (la lista completa está en la pestaña Novedades) ----
     async function pintarNovedades(signal) {
-      const head = h('div', { class: 'inicio-head' }, h('h2', null, 'Productos nuevos que cumplen tus criterios'),
-        h('button', { type: 'button', class: 'btn btn-sm', disabled: S.syncCorriendo, onclick: buscarNovedades }, 'Buscar novedades'));
-      const sub = h('p', { class: 'muted inicio-sub' }, '«Buscar novedades» revisa en Dropi solo los productos agregados desde la última actualización (es rápido, no baja todo el catálogo). Aquí ves los nuevos con stock ≥ 90, sin Sex Shop y ≤ 4 proveedores por foto.');
-      vaciar(bNov, head, sub, h('div', { class: 'grid grid-5' }, Array.from({ length: 5 }, () => h('div', { class: 'skel skel-card' }))));
+      const linea = h('p', { class: 'muted inicio-sub' }, 'Consultando novedades…');
+      vaciar(bNov, h('div', { class: 'inicio-head' }, h('h2', null, 'Novedades'), h('a', { class: 'btn btn-sm', href: '#novedades' }, 'Ver novedades')), linea);
       try {
-        const r = await api('GET', '/api/novedades', { signal });
+        const [a, b] = await Promise.all(['nuevo', 'restock'].map((tp) => api('GET', '/api/novedades', { query: { tipo: tp, dias: 1, pagina: 0, por: 1 }, signal })));
         if (signal && signal.aborted) return;
-        const items = itemsDe(r); const total = n(r && r.total) ?? items.length;
-        vaciar(bNov, head, sub, items.length
-          ? [h('p', { class: 'nov-total' }, h('strong', null, num(total)), total === 1 ? ' producto nuevo' : ' productos nuevos',
-            total > 20 ? h('button', { type: 'button', class: 'btn btn-xs', style: { marginLeft: '10px' }, onclick: () => Buscador.buscarTexto('', { nuevos_dias: 1, orden: 'nuevo' }) }, 'Ver todos en el Buscador') : null),
-          h('div', { class: 'grid' }, items.slice(0, 20).map((p) => tarjeta(p)))]
-          : vacio('No hay productos nuevos que cumplan', 'Toca «Buscar novedades» para revisar Dropi otra vez.'));
+        const ta = n(a && a.total) ?? itemsDe(a).length; const tb = n(b && b.total) ?? itemsDe(b).length;
+        vaciar(linea, 'En el último día: ', h('b', null, num(ta)), ta === 1 ? ' producto nuevo en Dropi' : ' productos nuevos en Dropi', ' y ',
+          h('b', null, num(tb)), tb === 1 ? ' volvió a tener stock.' : ' volvieron a tener stock.');
       } catch (e) {
         if (esAbort(e)) return;
-        vaciar(bNov, head, sub, h('div', { class: 'aviso-suave' }, noExiste(e) ? 'Aún no disponible: tu motor todavía no tiene la lista de novedades.' : (errorTexto(e) || '')));
+        linea.textContent = noExiste(e) ? 'Novedades: aún no disponible en tu motor.' : (errorTexto(e) || '');
       }
     }
     function pintarMov(m) {
@@ -2182,7 +2603,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         m.listo === false ? h('div', { class: 'aviso-suave' }, faltan != null && faltan > 0
           ? `Preliminar: faltan ${num(faltan)} ${faltan === 1 ? 'día' : 'días'} de historial para confirmar el movimiento sostenido. Por ahora ves los que más unidades bajaron.`
           : 'Preliminar: aún no hay 5 días de historial. Por ahora ves los que más unidades bajaron.') : null,
-        items.length ? h('div', { class: 'grid grid-5' }, items.map((it, i) => tarjetaInicio(it, i + 1, m.listo === false)))
+        items.length ? h('div', { class: 'grid grid-5' }, items.map((it, i) => tarjetaInicio(it, i + 1, m.listo === false, true)))
           : vacio('Aún no hay productos con movimiento', 'Conecta la USB todos los días: el movimiento se mide comparando el stock de cada día.'));
     }
     function pintarAn(a) {
@@ -2194,7 +2615,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         items.length ? h('div', { class: 'grid grid-5' }, items.map((it, i) => tarjetaInicio(it, i + 1, false)))
           : vacio('Aún no hay análisis de anuncios hoy', 'Toca «Análisis de mercado · biblioteca de anuncios» arriba y luego «Pegar resultado»: los 5 que guardes quedan aquí.'));
     }
-    function tarjetaInicio(it, idx, preliminar) {
+    function tarjetaInicio(it, idx, preliminar, conStock) {
       const p = it && it.producto && typeof it.producto === 'object' ? { ...it.producto } : { ...(it || {}) };
       if (p.id == null && it && it.producto_id != null) p.id = it.producto_id;
       const A = { ...(analisisLocal(p.id) || {}), ...datosAnalisis(it && it.analisis), ...(it && it.producto ? datosAnalisis(p.analisis) : {}) };
@@ -2210,6 +2631,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           h('h3', { class: 'card-title', title: p.nombre || '' }, p.nombre || `Producto ${p.id}`),
           h('div', { class: 'precio' }, h('span', { class: 'costo' }, cop(p.costo)), n(p.sugerido) != null && h('span', { class: 'sug' }, 'Sug. ', cop(p.sugerido))),
           h('div', { class: 'muted', style: { fontSize: '12.5px' } }, `Stock ${num(p.stock)}`, n(p.mov7) != null ? ` · bajó ${num(p.mov7)} u. en 7 d` : '', n(p.dias_bajando_7) != null ? ` · ${num(p.dias_bajando_7)}/7 días` : ''),
+          conStock ? bloqueStock(p.id, true) : null,
           it && it.nota ? h('div', { class: 'nota' }, String(it.nota)) : null,
           tiene ? h('dl', { class: 'cuatro' }, lineas.flatMap(([t, v]) => [h('dt', null, t), h('dd', null, v ? String(v) : '—')]))
             : h('p', { class: 'muted sin-an' }, 'Sin análisis todavía.'),
@@ -2219,7 +2641,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   })();
 
   // ================= Registro de vistas =================
-  const VISTAS = { inicio: Inicio, buscar: Buscador, analizados: Analizados, testeados: Testeados };
+  const VISTAS = { inicio: Inicio, buscar: Buscador, novedades: Novedades, analizados: Analizados, testeados: Testeados };
 
   // ================= Botones del encabezado =================
   const guia = $('#guia');
@@ -2241,6 +2663,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     } catch (e) { const m = errorTexto(e); if (m) aviso(m, 'error'); }
   });
   $('#btn-novedades').addEventListener('click', buscarNovedades);
+  $('#btn-actualizar').addEventListener('click', actualizarCatalogo);
   $('#btn-pausar').addEventListener('click', async () => {
     try { await api('POST', '/api/sync/pausar'); aviso('Actualización en pausa. Seguirá desde donde quedó.'); setTimeout(sondear, 600); } catch (e) { const m = errorTexto(e); if (m) aviso(m, 'error'); }
   });

@@ -197,6 +197,10 @@
     if (!ELEG.some((e) => e.estado === 'testeo')) ELEG.push({ dia: diaStr(haceDias(2)), producto_id: top[0].id, estado: 'testeo', notas: '', analisis: null });
   }
   let DEST = null;
+  const LST = 'bitacora.demo.trabajos';
+  const TRABAJOS = (() => { try { return JSON.parse(sessionStorage.getItem(LST)) || {}; } catch { return {}; } })();
+  let NTRAB = Object.keys(TRABAJOS).length; let METRICAS = null;
+  const guardarTrab = () => { try { sessionStorage.setItem(LST, JSON.stringify(TRABAJOS)); } catch { /* */ } };
   let PED = [{ id: 1, tipo: 'mercado', estado: 'listo', creado: haceDias(0.2).toISOString(), actualizado: haceDias(0.15).toISOString(), nota: '5 productos en Viables por biblioteca de anuncios' }];
   const guardarAnal = () => { try { localStorage.setItem(LSA, JSON.stringify(ANAL)); } catch { /* */ } };
 
@@ -209,7 +213,15 @@
       await espera(ruta === '/api/estado' ? 60 : 180 + Math.random() * 200);
       if (!this.conectado) throw new TypeError('Failed to fetch');
       let m;
-      if (ruta === '/api/estado') { avanzar(); return JSON.parse(JSON.stringify(E)); }
+      if (ruta === '/api/estado') {
+        const qs = new URLSearchParams(location.search);
+        if (qs.get('lento') === '1') await espera(3600); // ?lento=1: motor ocupado (USB ámbar)
+        avanzar(); return JSON.parse(JSON.stringify(E));
+      }
+      if (ruta === '/api/sync/completa') {
+        if (E.sync.corriendo && E.sync.tipo === 'completa') return { ya_corriendo: true };
+        E.sync = { corriendo: true, tipo: 'completa', pagina: 0, productos: 0, eta_min: 33, mensaje: null }; return { iniciado: 'completa' };
+      }
       if (ruta === '/api/sync/auto') {
         const hoy = diaStr(new Date(E.ultima_completa)) === diaStr(new Date());
         if (!hoy) { E.sync = { corriendo: true, tipo: 'completa', pagina: 0, productos: 0, eta_min: 33, mensaje: null }; return { iniciado: 'completa' }; }
@@ -278,13 +290,69 @@
       }
       const prodDe = (id) => { const p = PRODS.find((x) => x.id === Number(id)); return p ? resumen(p) : { id: Number(id), nombre: `Producto ${id}` }; };
       if (!viejo && ruta === '/api/analizados') {
-        const ids = Object.keys(ANAL).sort((a, b) => String(ANAL[b].actualizado).localeCompare(String(ANAL[a].actualizado)));
+        const ids = Object.keys(ANAL).filter((k) => ANAL[k].autor !== 'claude').sort((a, b) => String(ANAL[b].actualizado).localeCompare(String(ANAL[a].actualizado)));
         const por = Number(q.por || 48), pg = Number(q.pagina || 0);
         return { total: ids.length, items: ids.slice(pg * por, pg * por + por).map((id) => ({ ...prodDe(id), analisis: { producto_id: Number(id), ...ANAL[id] } })) };
       }
       if (!viejo && ruta === '/api/testeados') {
-        const t = ELEG.filter((e) => e.estado === 'testeo').sort((a, b) => b.dia.localeCompare(a.dia));
-        return { total: t.length, items: t.map((e) => ({ ...prodDe(e.producto_id), analisis: ANAL[e.producto_id] ? { producto_id: e.producto_id, ...ANAL[e.producto_id] } : null, testeo: { dia: e.dia, estado: e.estado } })) };
+        const top = PRODS.slice().sort((a, b) => b.score - a.score);
+        const fila = (p, k) => ({ producto_id: p.id, producto: prodDe(p.id), nombre: p.nombre, imagen_url: resumen(p).imagen_url, precio_proveedor: p.costo,
+          precio_venta: Math.ceil((p.costo * 2.6) / 100) * 100, vendio: [14, 3, 0][k] ?? 1, pagos_iniciados: [41, 12, 4][k] ?? 2, gasto: [312000, 145000, 61000][k] ?? 20000,
+          primera_fecha: diaStr(haceDias(20 - k * 5)), ultima_fecha: diaStr(haceDias(2 + k)), campanas: [`${p.nombre} ABO 0${k + 1}/12`, `${p.nombre} CBO ESCALA`] });
+        const items = METRICAS ? [fila(top[0], 0), fila(top[2], 1), fila(top[5], 2),
+          { producto_id: null, clave_producto: 'collar luminoso perro', nombre: 'collar luminoso perro', vendio: 2, pagos_iniciados: 9, gasto: 88000, primera_fecha: diaStr(haceDias(40)), ultima_fecha: diaStr(haceDias(33)), campanas: ['COLLAR LUMINOSO PERRO - Mintaka ABO 01/11', 'Collar luminoso Copia'] }]
+          : [fila(top[0], 0)];
+        return { total: items.length, items, actualizado: METRICAS };
+      }
+      // ---- v12: trabajos largos (mercado, métricas) ----
+      if (!viejo && (ruta === '/api/ia/mercado' || ruta === '/api/ia/metricas') && metodo === 'POST') {
+        if (new URLSearchParams(location.search).get('sinlogin') === '1') { const e = err(503, 'Inicia sesión en la app de Claude de este PC.'); e.codigo = 'falta_login'; throw e; }
+        const tipo = ruta.endsWith('mercado') ? 'mercado' : 'metricas';
+        const id = 'T' + (++NTRAB);
+        TRABAJOS[id] = { tipo, ini: Date.now(), dur: tipo === 'mercado' ? 14000 : 6000 }; guardarTrab();
+        return { trabajo_id: id, estado: 'en_cola' };
+      }
+      if (!viejo && (m = ruta.match(/^\/api\/producto\/(\d+)\/proveedores\/recontar$/)) && metodo === 'POST') {
+        const p = PRODS.find((x) => x.id === Number(m[1])); if (!p) throw err(404, 'Producto no encontrado');
+        const grupo = PRODS.filter((x) => x.grupo === p.grupo);
+        const porProv = new Map(); grupo.forEach((x) => { if (!porProv.has(x.proveedor_id)) porProv.set(x.proveedor_id, x); });
+        const fila = (x, i) => { const pv = PROVS.find((y) => y.id === x.proveedor_id) || {}; return { proveedor_id: x.proveedor_id, nombre: pv.nombre, insignia: pv.insignia, producto_id: x.id, nombre_producto: x.nombre, costo: x.costo, stock: x.stock, similitud: x.id === p.id ? 1 : 0.97 - i * 0.04 }; };
+        const lista = [...porProv.values()].map(fila);
+        const dudosos = lista.length > 2 ? [{ ...lista[lista.length - 1], motivo: 'Mismo precio exacto y misma foto que otro proveedor' }] : [];
+        return { total: lista.length - dudosos.length, proveedores: lista.slice(0, lista.length - dudosos.length), dudosos };
+      }
+      if (!viejo && ruta === '/api/ia/competidores' && metodo === 'POST') {
+        const id = 'T' + (++NTRAB);
+        TRABAJOS[id] = { tipo: 'competidores', ini: Date.now(), dur: 7000, pid: body && body.producto_id }; guardarTrab();
+        return { trabajo_id: id, estado: 'en_cola' };
+      }
+      if (!viejo && (m = ruta.match(/^\/api\/ia\/trabajo\/(\w+)$/)) && TRABAJOS[m[1]] && TRABAJOS[m[1]].tipo === 'competidores') {
+        const t = TRABAJOS[m[1]];
+        const pct = Math.min(100, Math.round(((Date.now() - t.ini) / t.dur) * 100));
+        if (pct < 100) return { id: m[1], estado: 'corriendo', progreso: pct, mensaje: pct < 50 ? 'Buscando con palabras clave' : 'Clasificando anunciantes' };
+        const anunciantes = [
+          { nombre: 'Tienda Bienestar CO', destino: 'landing', url: 'https://example.com/producto', desde: diaStr(haceDias(12)) },
+          { nombre: 'Ofertas Hogar 24', destino: 'landing', url: 'https://example.com/oferta', desde: diaStr(haceDias(5)) },
+          { nombre: 'Variedades Sofi', destino: 'whatsapp', url: 'https://wa.me/570000000', desde: diaStr(haceDias(20)) },
+        ];
+        if (t.pid && ANAL[t.pid]) { Object.assign(ANAL[t.pid].datos || (ANAL[t.pid].datos = {}), { competidores: 2, competidores_whatsapp: 1, competidores_detalle: anunciantes }); guardarAnal(); }
+        return { id: m[1], estado: 'listo', progreso: 100, resultado: { landing: 2, whatsapp: 1, anunciantes } };
+      }
+      if (!viejo && (m = ruta.match(/^\/api\/ia\/trabajo\/(\w+)$/))) {
+        const t = TRABAJOS[m[1]]; if (!t) throw err(404, 'No existe ese trabajo');
+        const pct = Math.min(100, Math.round(((Date.now() - t.ini) / t.dur) * 100));
+        if (pct < 100) return { id: m[1], estado: 'corriendo', progreso: pct, mensaje: t.tipo === 'mercado' ? (pct < 50 ? 'Revisando la biblioteca de anuncios' : 'Buscando similares en tu catálogo') : 'Leyendo campañas' };
+        if (!t.hecho) {
+          t.hecho = true; guardarTrab();
+          if (t.tipo === 'metricas') METRICAS = new Date().toISOString();
+          else {
+            const cand = PRODS.filter((p) => p.stock >= 90 && p.proveedores_foto <= 4).slice(0, 3);
+            DEST = { dia: diaStr(new Date()), fuente: 'anuncios', items: cand.map((p, i) => ({ producto_id: p.id, orden: i + 1, nota: 'Necesidad validada: anuncios con 9 días' })) };
+            cand.forEach((p) => { ANAL[p.id] = { datos: { ...((ANAL[p.id] || {}).datos || {}), que_es: `${p.nombre} para el día a día`, necesidad: 'Resolver una molestia diaria', efecto_wow: 'Sí', anunciante: 'Tienda demo', anuncio_desde: diaStr(haceDias(9)) }, autor: 'claude', actualizado: new Date().toISOString() }; });
+            guardarAnal();
+          }
+        }
+        return { id: m[1], estado: 'listo', progreso: 100, resultado: { guardados: t.tipo === 'mercado' ? 3 : 4 } };
       }
       // ---- v9: IA (?sinlogin=1 simula el 503 falta_login), pedidos al agente, novedades ----
       if (!viejo && ruta.startsWith('/api/ia/')) {
@@ -320,8 +388,12 @@
         return { dia: DEST.dia, items: DEST.items.map((x) => ({ ...x, producto: prodDe(x.producto_id), analisis: ANAL[x.producto_id] ? { producto_id: x.producto_id, ...ANAL[x.producto_id] } : null })) };
       }
       if (!viejo && ruta === '/api/novedades') {
-        const r = PRODS.filter((p) => p.es_nuevo && p.stock >= 90 && p.proveedores_foto <= 4 && !p.categorias.some((c) => norm(c) === norm('Sex Shop')));
-        return { total: r.length, items: r.slice(0, 50).map(resumen) };
+        const ok = (p) => p.stock >= 90 && p.proveedores_foto <= 4 && !p.categorias.some((c) => norm(c) === norm('Sex Shop'));
+        const tipo = q.tipo || 'nuevo';
+        const r = PRODS.filter((p) => ok(p) && (tipo === 'restock' ? p.id % 5 === 0 && !p.es_nuevo : p.es_nuevo));
+        const por = Number(q.por || 50), pg = Number(q.pagina || 0);
+        return { total: r.length, items: r.slice(pg * por, pg * por + por).map((p, i) => ({ producto: resumen(p), tipo, fecha_detectado: haceDias(0.1 + i * 0.3).toISOString(),
+          motivo: tipo === 'restock' ? 'Tenía stock 0 hace 3 días' : (i === 1 ? 'pendiente de confirmar por foto' : 'Foto y nombre nunca vistos') })) };
       }
       throw err(404, 'Ruta no encontrada en el demo: ' + ruta);
     },
