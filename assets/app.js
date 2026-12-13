@@ -139,7 +139,7 @@
   }
 
   // ================= API =================
-  class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+  class ApiError extends Error { constructor(msg, status, codigo) { super(msg); this.status = status; this.codigo = codigo || null; } }
   function limpiarQuery(q) {
     const o = {};
     for (const [k, v] of Object.entries(q || {})) {
@@ -167,8 +167,9 @@
       const tipo = r.headers.get('content-type') || '';
       const datos = tipo.includes('json') ? await r.json().catch(() => null) : await r.text();
       if (!r.ok) {
-        const msg = datos && typeof datos === 'object' ? (datos.error || datos.mensaje || datos.detail) : null;
-        throw new ApiError(msg ? String(msg) : `El motor respondió ${r.status}`, r.status);
+        const obj = datos && typeof datos === 'object' ? datos : null;
+        const msg = obj ? (obj.mensaje || obj.error || obj.detail) : null;
+        throw new ApiError(msg ? String(msg) : `El motor respondió ${r.status}`, r.status, obj && obj.error ? String(obj.error) : null);
       }
       return datos;
     } finally { clearTimeout(tm); }
@@ -1497,16 +1498,23 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   }
   const claseDecision = (d) => (/fijo/i.test(d || '') ? 'fijo' : /opcional/i.test(d || '') ? 'opcional' : /no/i.test(d || '') ? 'no' : '');
 
-  // ================= IA del motor (Claude API) =================
-  const FALTA_CLAVE = 'Falta la clave de la API de Claude: créala en console.anthropic.com y pégala en E:\\datos\\claude_api_key.txt';
+  // ================= IA del motor (Claude Code en la USB, con el plan del usuario) =================
+  const FALTA_LOGIN = 'Inicia sesión en la app de Claude de este PC y vuelve a intentar.';
+  const IA_TIMEOUT = 200000;
   const TIPOS_ANGULO = ['Beneficio', 'Testimonio', 'Comparación', 'Validación', 'Emocional'];
   function textoErrorIA(e) {
     if (esAbort(e)) return 'Claude tardó demasiado en responder. Intenta otra vez.';
-    if (e && (e.status === 503 || /falta_clave/.test(e.message || ''))) return FALTA_CLAVE;
+    const cod = e && (e.codigo || e.message);
+    if (cod === 'falta_login' || cod === 'falta_claude') {
+      const propio = e.message && e.message !== 'falta_login' && e.message !== 'falta_claude' ? e.message : null;
+      return { login: true, texto: propio || (cod === 'falta_claude' ? 'Abre la app de Claude en este PC (la bitácora usa tu Claude para los ángulos).' : FALTA_LOGIN) };
+    }
     if (noExiste(e)) return 'Aún no disponible: tu motor todavía no tiene la IA. Cuando lo actualicen, este botón funciona solo.';
     return errorTexto(e) || 'No se pudo completar.';
   }
-  // Peticiones largas (20–60 s): el botón muestra "trabajando… N s" y no se puede tocar dos veces.
+  const textoIA = (e) => { const t = textoErrorIA(e); return typeof t === 'string' ? { login: false, texto: t } : t; };
+  const avisoIA = (t) => h('div', { class: 'aviso-suave' + (t.login ? ' ia-login' : '') }, t.texto);
+  // Peticiones largas (hasta 200 s): el botón muestra "trabajando… N s" y no se puede tocar dos veces.
   async function conCarga(btn, texto, fn) {
     const orig = [...btn.childNodes]; const t0 = Date.now();
     btn.disabled = true; btn.classList.add('cargando');
@@ -1523,7 +1531,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   function seccionAngulos(p, A, alActualizar) {
     const msg = h('div', { class: 'ia-msg', role: 'status' });
     const cuerpo = h('div');
-    const mostrarError = (e) => { const t = textoErrorIA(e); vaciar(msg, h('div', { class: 'aviso-suave' + (t === FALTA_CLAVE ? ' ia-clave' : '') }, t)); };
+    const mostrarError = (e) => { vaciar(msg, avisoIA(textoIA(e))); };
     const lista = () => (Array.isArray(A.angulos) ? A.angulos.filter((x) => x && typeof x === 'object') : []);
     const mismo = (a, b) => sinTilde(a) === sinTilde(b);
     const deTipo = (t) => lista().find((x) => mismo(x.tipo, t));
@@ -1534,28 +1542,42 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       if (d.diferencial != null) parcial.diferencial = d.diferencial;
       alActualizar(parcial); pintar();
     };
-    const pedir = (ruta, body) => api('POST', ruta, { body: { producto_id: p.id, ...body }, timeout: 120000 });
+    const pedir = (ruta, body) => api('POST', ruta, { body: { producto_id: p.id, ...body }, timeout: IA_TIMEOUT });
     const genTodos = h('button', { type: 'button', class: 'btn btn-primary' }, 'Generar los 5 ángulos');
     genTodos.addEventListener('click', () => conCarga(genTodos, 'Escribiendo los 5 ángulos…', async () => {
-      vaciar(msg, h('p', { class: 'muted' }, 'Claude está escribiendo los 5 ángulos con la metodología de la mentoría. Puede tardar entre 20 y 60 segundos; puedes seguir llenando la hoja.'));
+      vaciar(msg, h('p', { class: 'muted' }, 'Claude está escribiendo los 5 ángulos con la metodología de la mentoría. Puede tardar de 1 a 3 minutos; puedes seguir llenando la hoja.'));
       try { aplicar(await pedir('/api/ia/angulos')); vaciar(msg); aviso('Listos los 5 ángulos.', 'ok'); } catch (e) { mostrarError(e); }
     }));
     function tarjetaAngulo(tipo, i) {
       const a = deTipo(tipo);
       const re = h('button', { type: 'button', class: 'btn btn-xs btn-re', title: `Regenerar solo el ángulo ${tipo}`, 'aria-label': `Regenerar el ángulo ${tipo}` }, '⟳');
+      const estadoRe = h('p', { class: 'muted re-estado', role: 'status' });
       re.addEventListener('click', (e) => { e.stopPropagation(); conCarga(re, '⟳', async () => {
-        try { aplicar(await pedir('/api/ia/angulo', { tipo })); vaciar(msg); } catch (err) { mostrarError(err); }
+        estadoRe.textContent = 'Generando un ángulo nuevo…'; art.classList.add('regenerando');
+        try {
+          const r = await pedir('/api/ia/angulo', { tipo });
+          const d = datosAnalisis(r);
+          let nuevo = Array.isArray(d.angulos) ? d.angulos.find((y) => y && mismo(y.tipo, tipo)) : null;
+          if (!nuevo && r && typeof r === 'object') nuevo = r.angulo && typeof r.angulo === 'object' ? r.angulo : (r.tipo && (r.guion || r.titulo) ? r : null);
+          if (!nuevo) throw new ApiError('El motor no devolvió el ángulo nuevo.', 502);
+          const l = lista(); const i2 = l.findIndex((y) => mismo(y.tipo, tipo));
+          const nl = i2 >= 0 ? l.map((y, j) => (j === i2 ? nuevo : y)) : [...l, nuevo];
+          alActualizar({ angulos: nl });
+          art.replaceWith(tarjetaAngulo(tipo, i)); vaciar(msg);
+        } catch (err) { estadoRe.textContent = ''; art.classList.remove('regenerando'); mostrarError(err); }
       }); });
       const x = a ? normAngulo(a) : null;
       const copiar = x && x.guion ? h('button', { type: 'button', class: 'btn btn-xs', onclick: () => { copiarTexto([x.titulo, x.guion, x.cta].filter(Boolean).join('\n\n')); aviso('Guion copiado.', 'ok'); } }, 'Copiar') : null;
-      return h('article', { class: 'angulo-ia' + (x ? '' : ' sin') },
+      const art = h('article', { class: 'angulo-ia' + (x ? '' : ' sin') },
         h('div', { class: 'angulo-top' },
           h('h4', null, `${i + 1}. ${tipo}`, x && x.titulo ? ` – ${x.titulo}` : ''),
           h('div', { class: 'angulo-acc' }, copiar, re)),
+        estadoRe,
         x ? [x.dolor_deseo ? h('span', { class: 'dolor' }, x.dolor_deseo) : null,
           x.guion ? h('p', { class: 'guion' }, x.guion) : null,
           x.cta ? h('p', { class: 'cta' }, h('b', null, 'CTA: '), x.cta) : null]
           : h('p', { class: 'muted' }, 'Sin generar. Toca ⟳ para escribir solo este.'));
+      return art;
     }
     function pintar() {
       const otros = lista().filter((x) => !TIPOS_ANGULO.some((t) => mismo(x.tipo, t)));
@@ -1577,8 +1599,8 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   function botonIA(p, antes, despues, alError) {
     const b = h('button', { type: 'button', class: 'btn btn-ia', title: 'Claude llena la hoja: qué es, quién compra, necesidad, efecto wow, percepción de valor… No toca competidores, precio de competencia ni proveedores.' }, 'Analizar con Claude');
     b.addEventListener('click', (e) => { e.stopPropagation(); conCarga(b, 'Analizando…', async () => {
-      try { await antes(); despues(await api('POST', '/api/ia/analizar', { body: { producto_id: p.id }, timeout: 120000 })); }
-      catch (err) { alError(textoErrorIA(err)); }
+      try { await antes(); despues(await api('POST', '/api/ia/analizar', { body: { producto_id: p.id }, timeout: IA_TIMEOUT })); }
+      catch (err) { alError(textoIA(err)); }
     }); });
     return b;
   }
@@ -1741,7 +1763,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           g && g.dudoso ? h('div', { class: 'medio', style: { fontSize: '12.5px' } }, 'Ojo: el sugerido de Dropi es más de 10× el costo (dato raro).') : null),
         h('div', { class: 'acciones' },
           botonTesteo(p, () => A, 'btn btn-testeo btn-grande'),
-          botonIA(p, enviar, alIA, (tx) => { vaciar(iaMsg, h('div', { class: 'aviso-suave' + (tx === FALTA_CLAVE ? ' ia-clave' : '') }, tx)); }),
+          botonIA(p, enviar, alIA, (tx) => { vaciar(iaMsg, avisoIA(tx)); }),
           h('a', { class: 'btn', href: DROPI_PRODUCTO(p.id), target: '_blank', rel: 'noopener noreferrer' }, 'Ver en Dropi ↗'),
           estadoG)),
       iaMsg,

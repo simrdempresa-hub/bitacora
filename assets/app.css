@@ -495,7 +495,7 @@ dialog.calc-dlg::backdrop { background: rgba(2,6,23,.6); }
 
 .ia-msg:empty { display: none; }
 .ia-msg { margin: 10px 0; }
-.ia-clave { border-color: #f59e0b; background: #fffbeb; color: #78350f; font-weight: 600; }
+.ia-login { border-color: #f59e0b; background: #fffbeb; color: #78350f; font-weight: 600; }
 .btn.cargando { opacity: .75; cursor: progress; }
 .btn-ia { border-color: #c4b5fd; color: #5b21b6; background: #f5f3ff; font-weight: 700; }
 .angulos-ia { margin-top: 18px; }
@@ -545,3 +545,7 @@ details.multi .check { margin: 0; }
 .pegar-mercado { margin-top: 12px; padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
 .pegar-mercado h3 { margin: 0 0 8px; font-size: 15px; }
 .lista-hojas tr.fila-mala td { background: #fef2f2; }
+
+.re-estado:empty { display: none; }
+.angulo-ia .re-estado { margin: 6px 0 0; font-weight: 600; color: #5b21b6; }
+.angulo-ia.regenerando .guion, .angulo-ia.regenerando .cta, .angulo-ia.regenerando .dolor { opacity: .45; }

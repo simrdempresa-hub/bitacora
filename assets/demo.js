@@ -286,9 +286,9 @@
         const t = ELEG.filter((e) => e.estado === 'testeo').sort((a, b) => b.dia.localeCompare(a.dia));
         return { total: t.length, items: t.map((e) => ({ ...prodDe(e.producto_id), analisis: ANAL[e.producto_id] ? { producto_id: e.producto_id, ...ANAL[e.producto_id] } : null, testeo: { dia: e.dia, estado: e.estado } })) };
       }
-      // ---- v9: IA (?sinclave=1 simula el 503 falta_clave), pedidos al agente, novedades ----
+      // ---- v9: IA (?sinlogin=1 simula el 503 falta_login), pedidos al agente, novedades ----
       if (!viejo && ruta.startsWith('/api/ia/')) {
-        if (new URLSearchParams(location.search).get('sinclave') === '1' && ruta !== '/api/ia/pedidos' && ruta !== '/api/ia/pedido') throw err(503, 'falta_clave');
+        if (new URLSearchParams(location.search).get('sinlogin') === '1' && ruta !== '/api/ia/pedidos' && ruta !== '/api/ia/pedido') { const e = err(503, 'Inicia sesión en la app de Claude de este PC (demo).'); e.codigo = 'falta_login'; throw e; }
         const id = Number(body && body.producto_id);
         const p = PRODS.find((x) => x.id === id) || { nombre: 'Producto' };
         const nombre = String(p.nombre || 'Producto').split(' ').slice(0, 3).join(' ');
