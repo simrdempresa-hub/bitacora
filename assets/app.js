@@ -1526,7 +1526,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     return h('button', { type: 'button', class: clase, title: 'Abrir la hoja de análisis del producto', onclick: (e) => { e.stopPropagation(); abrirAnalisis(p.id, p); } }, 'Análisis');
   }
   function normAngulo(x) {
-    return { tipo: String(x.tipo || ''), titulo: String(x.titulo || ''), dolor_deseo: String(x.dolor_deseo || ''), guion: String(x.guion || x.frase || ''), cta: String(x.cta || '') };
+    return { tipo: String(x.tipo || ''), titulo: String(x.titulo || '').replace(/^\s*\d+\s*[.)]\s*[^–—:-]{2,20}\s*[–—:-]\s*/, ''), dolor_deseo: String(x.dolor_deseo || ''), guion: String(x.guion || x.frase || ''), cta: String(x.cta || '') };
   }
   function seccionAngulos(p, A, alActualizar) {
     const msg = h('div', { class: 'ia-msg', role: 'status' });
