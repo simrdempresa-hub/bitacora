@@ -116,7 +116,14 @@
     const ins = q.insignia ? q.insignia.split(',') : null;
     let r = PRODS.filter((p) => coincide(p, q.q || '')
       && !p.categorias.some((c) => excl.includes(norm(c)))
-      && (!q.cat || p.categorias.includes(q.cat))
+      && (!q.cat || q.cat.split(',').some((c) => p.categorias.includes(c)))
+      && (q.sug_min == null || p.sugerido >= Number(q.sug_min))
+      && (q.sug_max == null || p.sugerido <= Number(q.sug_max))
+      && (q.margen_min == null || (p.sugerido > 0 && ((p.sugerido - p.costo) / p.sugerido) * 100 >= Number(q.margen_min)))
+      && (q.nuevos_dias == null || p.es_nuevo)
+      && (q.dias_bajando_min == null || p.dias_bajando_7 >= Number(q.dias_bajando_min))
+      && (q.mov_min == null || p.mov7 >= Number(q.mov_min))
+      && (q.analizado == null || (q.analizado === 'si') === !!(typeof ANAL === 'object' && ANAL && ANAL[p.id]))
       && p.stock >= stockMin
       && (q.costo_min == null || p.costo >= Number(q.costo_min))
       && (q.costo_max == null || p.costo <= Number(q.costo_max))
@@ -189,6 +196,8 @@
     };
     if (!ELEG.some((e) => e.estado === 'testeo')) ELEG.push({ dia: diaStr(haceDias(2)), producto_id: top[0].id, estado: 'testeo', notas: '', analisis: null });
   }
+  let DEST = null;
+  let PED = [{ id: 1, tipo: 'mercado', estado: 'listo', creado: haceDias(0.2).toISOString(), actualizado: haceDias(0.15).toISOString(), nota: '5 productos en Viables por biblioteca de anuncios' }];
   const guardarAnal = () => { try { localStorage.setItem(LSA, JSON.stringify(ANAL)); } catch { /* */ } };
 
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -276,6 +285,43 @@
       if (!viejo && ruta === '/api/testeados') {
         const t = ELEG.filter((e) => e.estado === 'testeo').sort((a, b) => b.dia.localeCompare(a.dia));
         return { total: t.length, items: t.map((e) => ({ ...prodDe(e.producto_id), analisis: ANAL[e.producto_id] ? { producto_id: e.producto_id, ...ANAL[e.producto_id] } : null, testeo: { dia: e.dia, estado: e.estado } })) };
+      }
+      // ---- v9: IA (?sinclave=1 simula el 503 falta_clave), pedidos al agente, novedades ----
+      if (!viejo && ruta.startsWith('/api/ia/')) {
+        if (new URLSearchParams(location.search).get('sinclave') === '1' && ruta !== '/api/ia/pedidos' && ruta !== '/api/ia/pedido') throw err(503, 'falta_clave');
+        const id = Number(body && body.producto_id);
+        const p = PRODS.find((x) => x.id === id) || { nombre: 'Producto' };
+        const nombre = String(p.nombre || 'Producto').split(' ').slice(0, 3).join(' ');
+        const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+        const guardarDatos = (d) => { ANAL[id] = { datos: { ...((ANAL[id] || {}).datos || {}), ...d }, autor: 'claude', actualizado: new Date().toISOString() }; guardarAnal(); return { producto_id: id, ...ANAL[id] }; };
+        const DOL = { Beneficio: 'Dolor: perder tiempo', Testimonio: 'Deseo: sentirse acompañado', Comparación: 'Dolor: gastar de más', Validación: 'Deseo: comprar a la segura', Emocional: 'Deseo: cuidar a los suyos' };
+        const ang = (tipo, v) => ({ tipo, titulo: `${nombre}™ ${v ? '(versión ' + v + ')' : ''}`.trim(), dolor_deseo: DOL[tipo],
+          guion: `¿Te pasa que ${tipo === 'Comparación' ? 'pagas el doble en tienda' : 'no te alcanza el día'}? Con ${nombre}™ lo resuelves en minutos, sin complicarte. Míralo funcionar en el video: así de fácil. Miles en Colombia ya lo usan [VERIFICAR: 7.000].`,
+          cta: 'Pídelo hoy con 30 % de descuento, envío gratis y pagas al recibir.' });
+        if (ruta === '/api/ia/angulos') { await espera(2500); return guardarDatos({ diferencial: `${nombre}™ resuelve el problema sin instalación y se ve funcionando en segundos: eso lo hace fácil de mostrar en video.`, angulos: ['Beneficio', 'Testimonio', 'Comparación', 'Validación', 'Emocional'].map((t) => ang(t)) }); }
+        if (ruta === '/api/ia/angulo') {
+          await espera(1500);
+          const prev = ((ANAL[id] || {}).datos || {}).angulos || [];
+          const v = (prev.filter((a) => a.tipo === body.tipo).length ? 2 + Math.floor(Math.random() * 8) : 0);
+          const lista = prev.some((a) => a.tipo === body.tipo) ? prev.map((a) => (a.tipo === body.tipo ? ang(body.tipo, v) : a)) : [...prev, ang(body.tipo)];
+          return guardarDatos({ angulos: lista });
+        }
+        if (ruta === '/api/ia/analizar') { await espera(2500); return guardarDatos({ que_es: `${nombre} para uso diario en casa`, quien_compra: 'Mujeres de 25 a 45 años que cuidan su casa y su familia', como_se_vende: 'Video corto mostrando el antes y el después', por_que_compra: 'Ahorra tiempo y se ve el resultado al instante', necesidad: 'Resolver una molestia diaria sin gastar mucho', efecto_wow: 'Sí', percepcion_valor: 'Sí', suple_necesidad: 'Sí', importar: 'Sí', nombres_comerciales: `${nombre}™ Pro`, palabras_clave: nombre.toLowerCase(), diferencial: 'Se ve funcionando en segundos.' }); }
+        if (ruta === '/api/ia/pedido' && metodo === 'POST') {
+          PED = PED.filter(Boolean);
+          if (!PED.some((x) => x.tipo === body.tipo && (x.estado === 'pendiente' || x.estado === 'en_proceso'))) PED.unshift({ id: PED.length + 1, tipo: body.tipo, estado: 'pendiente', creado: new Date().toISOString(), actualizado: new Date().toISOString(), nota: '' });
+          return PED[0];
+        }
+        if (ruta === '/api/ia/pedidos') return { items: PED.slice(0, 10) };
+      }
+      if (!viejo && ruta === '/api/destacados') {
+        if (metodo === 'PUT') { DEST = { dia: body.dia, fuente: body.fuente, items: (body.items || []).map((x) => ({ producto_id: Number(x.producto_id), orden: x.orden, nota: x.nota || '' })) }; return DEST; }
+        if (!DEST || (q.fuente && q.fuente !== DEST.fuente)) return { dia: null, items: [] };
+        return { dia: DEST.dia, items: DEST.items.map((x) => ({ ...x, producto: prodDe(x.producto_id), analisis: ANAL[x.producto_id] ? { producto_id: x.producto_id, ...ANAL[x.producto_id] } : null })) };
+      }
+      if (!viejo && ruta === '/api/novedades') {
+        const r = PRODS.filter((p) => p.es_nuevo && p.stock >= 90 && p.proveedores_foto <= 4 && !p.categorias.some((c) => norm(c) === norm('Sex Shop')));
+        return { total: r.length, items: r.slice(0, 50).map(resumen) };
       }
       throw err(404, 'Ruta no encontrada en el demo: ' + ruta);
     },
