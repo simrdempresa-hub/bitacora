@@ -392,3 +392,76 @@ dialog.ficha::backdrop { background: rgba(2, 6, 23, .55); }
 .calc-pv .pv { font-size: 18px; font-weight: 800; }
 .guardado.medio { color: var(--warn); }
 @media (max-width: 980px) { .an-top { grid-template-columns: 1fr; } .tabla-an th { width: 140px; } .angulo { grid-template-columns: 1fr; } }
+/* ---------- v8: hoja de Leo, píldoras, calculadora flotante, analizados/testeados ---------- */
+.hoja-wrap { border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; }
+table.hoja { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.hoja th { text-align: left; font-weight: 800; text-transform: uppercase; letter-spacing: .2px; padding: 7px 10px; width: 52%; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; background: #f8fafc; color: #0f172a; font-size: 12.5px; }
+.hoja td { padding: 5px 10px; border-bottom: 1px solid #e2e8f0; }
+.hoja td .input { padding: 5px 8px; }
+.hoja tr:last-child th, .hoja tr:last-child td { border-bottom: 0; }
+select.pill { appearance: none; -webkit-appearance: none; border: 0; border-radius: 999px; padding: 5px 30px 5px 14px; font-weight: 700; font-size: 13px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23333' stroke-width='1.6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center; background-size: 10px; }
+select.pill.fav { background-color: #b7e1cd; color: #0b5d34; }
+select.pill.desf { background-color: #f4c7c3; color: #8a1c13; }
+select.pill.vacia { background-color: #eef2f7; color: #64748b; }
+.hoja-nota { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.hoja-res { padding: 10px 14px; font-weight: 800; font-size: 15px; text-align: center; background: #b7e1cd; color: #0b5d34; }
+.hoja-res.opcional { background: #fde68a; color: #78350f; }
+.hoja-res.no { background: #f4c7c3; color: #8a1c13; }
+.pill-dec { display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 800; background: #eef2f7; color: #475569; }
+.pill-dec.fijo { background: #b7e1cd; color: #0b5d34; } .pill-dec.opcional { background: #fde68a; color: #78350f; } .pill-dec.no { background: #f4c7c3; color: #8a1c13; }
+.mas-detalle summary { cursor: pointer; font-weight: 700; font-size: 15px; }
+.an-top { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
+
+.calc-fab { position: fixed; right: 18px; bottom: 18px; z-index: 80; width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer; background: #f59a3c; color: #1a1205; display: grid; place-items: center; box-shadow: 0 8px 24px rgba(0,0,0,.28); }
+.calc-fab:hover { filter: brightness(1.06); transform: translateY(-1px); }
+dialog.calc-dlg { border: 0; padding: 0; border-radius: 16px; width: min(1100px, calc(100vw - 20px)); max-height: calc(100vh - 20px); background: #0e1217; color: #e8edf2; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+dialog.calc-dlg::backdrop { background: rgba(2,6,23,.6); }
+.calc-dlg { --bg:#0e1217; --panel:#161b22; --cl:#28303a; --fg:#e8edf2; --mu:#93a0b0; --field:#1d242d; --acc:#f59a3c; --good:#3ccf8e; --bad:#ff6b63; --btnc:#232b35; --mono: ui-monospace, Consolas, "Cascadia Mono", monospace; font-size: 15px; }
+.calc-dlg .calc-wrap { padding: 16px; display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; align-items: start; }
+@media (min-width: 760px) { .calc-dlg .calc-wrap { grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); } }
+.calc-dlg .calc-top { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--mu); font-size: 13px; }
+.calc-dlg .calc-x { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--cl); background: var(--btnc); color: var(--fg); font-size: 20px; cursor: pointer; }
+.calc-dlg .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.calc-dlg .card { background: var(--panel); border: 1px solid var(--cl); border-radius: 14px; overflow: hidden; cursor: default; box-shadow: none; transform: none; display: block; }
+.calc-dlg .card:hover { transform: none; box-shadow: none; border-color: var(--cl); }
+.calc-dlg .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--cl); }
+.calc-dlg .head h2 { font-size: 17px; margin: 0; font-weight: 700; color: var(--fg); }
+.calc-dlg .head .cur { font-size: 12px; letter-spacing: .08em; color: var(--mu); font-weight: 600; }
+.calc-dlg .row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 11px 18px; border-bottom: 1px solid var(--cl); }
+.calc-dlg .row:last-child { border-bottom: 0; }
+.calc-dlg .lbl { min-width: 0; }
+.calc-dlg .lbl b { display: block; font-weight: 500; }
+.calc-dlg .lbl small { display: block; color: var(--mu); font-size: 12px; margin-top: 2px; font-family: var(--mono); }
+.calc-dlg .val { font-family: var(--mono); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.calc-dlg .row.in { background: var(--field); }
+.calc-dlg .row.in .lbl b { font-weight: 600; }
+.calc-dlg .tag { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--acc); font-weight: 700; background: none; box-shadow: none; padding: 0; }
+.calc-dlg .stepper { display: flex; align-items: center; border: 1px solid var(--cl); border-radius: 9px; background: var(--panel); overflow: hidden; }
+.calc-dlg .stepper button { border: 0; cursor: pointer; width: 34px; height: 36px; display: grid; place-items: center; font-size: 18px; font-weight: 600; color: var(--acc); background: var(--btnc); }
+.calc-dlg .stepper input { width: 104px; border: 0; background: transparent; color: var(--fg); font-family: var(--mono); font-weight: 600; font-size: 15px; text-align: center; padding: 0 4px; height: 36px; outline: none; }
+.calc-dlg .stepper.sm input { width: 100%; min-width: 0; }
+.calc-dlg .strong .lbl b { font-weight: 700; } .calc-dlg .strong .val { font-size: 16px; }
+.calc-dlg .sug .lbl b, .calc-dlg .sug .val { color: var(--acc); font-weight: 700; } .calc-dlg .sug .val { font-size: 17px; }
+.calc-dlg .pos { color: var(--good); } .calc-dlg .neg { color: var(--bad); }
+.calc-dlg .link { border: 0; background: none; padding: 0; cursor: pointer; color: var(--acc); font-size: 12px; font-weight: 600; text-decoration: underline; margin-top: 4px; display: inline-block; }
+.calc-dlg .params { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; padding: 14px 18px; }
+.calc-dlg .param { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.calc-dlg .param label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
+.calc-dlg .param label span { color: var(--mu); }
+.calc-dlg .param .stepper button { width: 30px; }
+.calc-dlg .offers { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; padding: 14px 18px; }
+.calc-dlg .offer { border: 1px solid var(--cl); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.calc-dlg .offer .t { font-size: 13px; font-weight: 600; color: var(--acc); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.calc-dlg .offer .t input { width: 38px; border: 1px solid var(--cl); border-radius: 6px; background: var(--field); color: var(--fg); font-family: var(--mono); font-weight: 600; font-size: 13px; text-align: center; padding: 2px; }
+.calc-dlg .kv { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin: 0; }
+.calc-dlg .kv span { color: var(--mu); }
+.calc-dlg .kv b { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.calc-dlg .extra { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 18px 14px; font-size: 13px; color: var(--mu); flex-wrap: wrap; }
+.calc-dlg .extra .stepper input { width: 80px; }
+.calc-dlg .notes { font-size: 13px; color: var(--mu); line-height: 1.55; padding: 14px 18px; }
+.calc-dlg .notes h2 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 8px; color: var(--fg); }
+.calc-dlg .notes ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.calc-dlg .notes code { font-family: var(--mono); font-size: 12px; color: var(--fg); background: none; padding: 0; }
+.calc-dlg .reset { border: 0; background: none; cursor: pointer; font-size: 12px; color: var(--mu); text-decoration: underline; padding: 0; }
+@media (max-width: 480px) { .calc-dlg .params, .calc-dlg .offers { grid-template-columns: 1fr; } .calc-dlg .stepper input { width: 84px; } .calc-dlg .row { padding: 10px 12px; } }

@@ -345,7 +345,7 @@
   }
 
   // ================= Navegación =================
-  const TABS = ['inicio', 'viables', 'buscar', 'mercado', 'elegidos', 'proveedores'];
+  const TABS = ['inicio', 'viables', 'buscar', 'mercado', 'elegidos', 'analizados', 'testeados', 'proveedores'];
   function tabDeHash() { const t = location.hash.replace('#', '').split('/')[0]; return TABS.includes(t) ? t : null; }
   function mostrarTab(tab, forzar = false) {
     if (!TABS.includes(tab)) tab = 'inicio';
@@ -1144,9 +1144,10 @@
   const CAMPOS_ANALISIS = ['que_es', 'quien_compra', 'como_se_vende', 'por_que_compra', 'necesidad', 'efecto_wow', 'percepcion_valor', 'ticket',
     'proveedores_n', 'tiendas_vendiendo', 'anuncios_activos', 'dias_pautando', 'con_landing', 'precio_competencia', 'anuncio_cautivador',
     'es_black', 'quemado', 'generico', 'nicho', 'importar_desarrollar', 'palabras_clave', 'nombres_comerciales', 'angulos', 'veredicto',
-    'motivo', 'enlaces', 'calc'];
-  const CAMPOS_ENTEROS = ['proveedores_n', 'tiendas_vendiendo', 'anuncios_activos', 'dias_pautando', 'precio_competencia'];
-  const CALC_DEF = { flete: 20000, cpa: 15000, util: 10, efec: 75, canc: 20, d2: 20, d3: 30, aj: 4000, pv: null };
+    'motivo', 'enlaces', 'calc', 'proveedores_cat', 'precio_venta_real', 'competidores', 'importar', 'suple_necesidad',
+    'catalogo_publico', 'puntuacion', 'decision'];
+  const CAMPOS_ENTEROS = ['proveedores_n', 'tiendas_vendiendo', 'anuncios_activos', 'dias_pautando', 'precio_competencia', 'precio_venta_real', 'puntuacion'];
+  const CALC_DEF = { flete: 23000, cpa: 15000, util: 10, efec: 75, canc: 20, d2: 20, d3: 30, aj: 4000, pv: null };
   const lsAnalisis = (id) => LS + 'analisis.' + id;
   function analisisLocal(id) { try { const v = JSON.parse(localStorage.getItem(lsAnalisis(id))); return v && typeof v === 'object' ? v : null; } catch { return null; } }
   function datosAnalisis(a) { // acepta {datos:{...}} o el objeto plano
@@ -1182,7 +1183,7 @@
     const utilidad = pv - costos;
     const oferta = (u, desc) => { const valor = u * pv * (1 - n(desc) / 100) + n(c.aj); return { u, desc: n(desc), valor, utilidad: valor - (u * proveedor + fleteDev + cpaCost) }; };
     return {
-      fleteDev, cpaCost, costos, sugerido, pv, utilidad, pctUtilidad: pv > 0 ? (utilidad / pv) * 100 : NaN, breakeven: n(c.cpa) + utilidad,
+      fleteDev, cpaCost, costos, sugerido, pv, utilidad, pctUtilidad: costos > 0 ? (utilidad / costos) * 100 : NaN, breakeven: n(c.cpa) + utilidad,
       ofertas: [{ u: 1, desc: 0, valor: pv, utilidad }, oferta(2, c.d2), oferta(3, c.d3)],
     };
   }
@@ -1197,6 +1198,9 @@
     con_landing: 'Con landing', precio_competencia: 'Precio de la competencia', anuncio_cautivador: 'Anuncio cautivador', es_black: '¿Producto black?',
     quemado: '¿Quemado?', generico: '¿Genérico?', nicho: 'Nicho', importar_desarrollar: 'Importar / desarrollar', palabras_clave: 'Palabras clave',
     nombres_comerciales: 'Nombres comerciales', veredicto: 'Veredicto', motivo: 'Motivo',
+    proveedores_cat: 'Cantidad de proveedores', competidores: 'Cantidad de competidores', importar: '¿Se puede importar o desarrollar?',
+    suple_necesidad: '¿Suple una necesidad?', catalogo_publico: '¿Disponible en catálogo público?', precio_venta_real: 'Precio de venta real',
+    decision: 'Decisión de la hoja', puntuacion: 'Puntuación (de 10)',
   };
   function textoProducto(p, A) {
     const L = [];
@@ -1247,7 +1251,7 @@ ${textoProducto(p, A)}
 
 Revisa la Biblioteca de anuncios de Meta (Colombia), TikTok y Mercado Libre Colombia. Llena la tabla de la mentoría: qué es, a quién se vende, cómo se vende, por qué lo compran, necesidad que suple, efecto wow, percepción de valor, ticket (bajo < 100 mil, medio 100–200 mil, alto > 200 mil), tiendas vendiendo, anuncios activos, días pautando, si tiene landing, precio de la competencia, anuncio más cautivador, si es black, quemado o genérico, nicho, importar o desarrollar, palabras clave, nombres comerciales, ángulos de venta y veredicto (testear / no testear / falta info) con el motivo.
 
-Al final dame un bloque JSON (para pegarlo en mi bitácora) con estas claves: ${CAMPOS_ANALISIS.filter((k) => k !== 'calc' && k !== 'enlaces').join(', ')}. "angulos" es una lista de {"tipo","frase"}; los números van sin puntos; "con_landing" es true o false.`;
+Al final dame un bloque JSON (para pegarlo en mi bitácora) con estas claves: ${CAMPOS_ANALISIS.filter((k) => k !== 'calc' && k !== 'enlaces').join(', ')}. "angulos" es una lista de {"tipo","frase"}; los números van sin puntos; "con_landing" es true o false. Para la hoja usa exactamente estas opciones: ${Object.entries(HOJA_PILDORAS).map(([k, [, ops]]) => `${k}: ${ops.map((o) => o[0]).join(' / ')}`).join('; ')}.`;
   }
   function promptAnuncios() {
     return `Hola Claude. Soy dropshipper en Colombia (Dropi, venta contraentrega) y uso la metodología de producto de Leo Contra el Tiempo.
@@ -1285,6 +1289,7 @@ Al final dame un JSON: {"fuente":"anuncios","items":[{"producto_id":123,"nota":"
     aviso('Marcado en TESTEO (queda en Elegidos de hoy).', 'ok');
     if (S.vistas.elegidos) S.vistas.elegidos.sucia = true;
     if (S.vistas.inicio) S.vistas.inicio.sucia = true;
+    if (S.vistas.testeados) S.vistas.testeados.sucia = true;
   }
   function botonTesteo(p, obtenerA, clase = 'btn btn-testeo') {
     return h('button', { type: 'button', class: clase, title: 'Marca el producto en TESTEO y abre Claude con ángulos, landing, Shopify y ofertas',
@@ -1320,7 +1325,7 @@ Al final dame un JSON: {"fuente":"anuncios","items":[{"producto_id":123,"nota":"
   }
   $('#analisis-cerrar').addEventListener('click', () => dlgA.close());
   dlgA.addEventListener('click', (e) => { if (e.target === dlgA) dlgA.close(); });
-  dlgA.addEventListener('close', () => { if (anVaciar) anVaciar(); if (anCtrl) anCtrl.abort(); if (S.tab === 'inicio' && S.vistas.inicio) { S.vistas.inicio.sucia = true; mostrarTab('inicio'); } });
+  dlgA.addEventListener('close', () => { Calc.contexto(null); if ($('#calc-dlg').open) $('#calc-dlg').close(); if (anVaciar) anVaciar(); if (anCtrl) anCtrl.abort(); if (S.tab === 'inicio' && S.vistas.inicio) { S.vistas.inicio.sucia = true; mostrarTab('inicio'); } });
 
   function fotosDe(p) {
     return [...new Set([p.imagen_url, ...lista(p.galeria).map((g) => (typeof g === 'string' ? g : g && (g.url || g.urlS3)))].filter((u) => urlSegura(u)))];
@@ -1356,9 +1361,58 @@ Al final dame un JSON: {"fuente":"anuncios","items":[{"producto_id":123,"nota":"
     return caja;
   }
 
+  // ---- Hoja de la mentoría de Leo (SPEC "Cambios 2026-12-12 (3)") ----
+  const SN = [['Sí', 'Sí'], ['No', 'No']];
+  // [clave, etiqueta, opciones [valor, texto], valores favorables]
+  const HOJA_PILDORAS = {
+    proveedores_cat: ['¿CANTIDAD DE PROVEEDORES?', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5 o más', '5 o más']], ['1', '2', '3']],
+    competidores: ['¿CANTIDAD DE COMPETIDORES?', [['Menos de 2', 'Menos de 2'], ['2 a 5', '2 a 5'], ['Más de 5', 'Más de 5']], ['Menos de 2']],
+    importar: ['¿SE PUEDE IMPORTAR O DESARROLLAR?', SN, ['Sí']],
+    ticket: ['TICKET', [['Bajo', 'Bajo (<100k)'], ['Medio', 'Medio (100-200k)'], ['Alto', 'Alto (>200k)']], ['Bajo']],
+    suple_necesidad: ['¿SUPLE UNA NECESIDAD?', SN, ['Sí']],
+    efecto_wow: ['¿EFECTO WOW?', SN, ['Sí']],
+    anuncio_cautivador: ['¿ANUNCIO CAUTIVADOR?', SN, ['Sí']],
+    percepcion_valor: ['¿ALTA PERCEPCIÓN DE VALOR?', SN, ['Sí']],
+    catalogo_publico: ['¿DISPONIBLE EN PLATAFORMAS DE CATÁLOGO PÚBLICO?', SN, ['No']],
+    es_black: ['¿ES BLACK?', SN, ['No']],
+  };
+  const sinTilde = (v) => String(v ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  // Devuelve el valor válido de la opción, o null si lo guardado no es una opción (p. ej. texto viejo de v7).
+  function opcionValida(k, v) {
+    if (v == null || v === '') return null;
+    if (v === true) v = 'Sí'; if (v === false) v = 'No';
+    const t = sinTilde(v);
+    const op = HOJA_PILDORAS[k][1].find(([val, txt]) => sinTilde(val) === t || sinTilde(txt) === t);
+    return op ? op[0] : null;
+  }
+  const ticketOpcion = (pv) => (!isFinite(pv) || pv <= 0 ? null : pv < 100000 ? 'Bajo' : pv <= 200000 ? 'Medio' : 'Alto');
+  // Valores precargados (se guardan solo cuando el usuario cambia algo)
+  function defaultsHoja(p, A) {
+    const calc = calcularCOD({ ...CALC_DEF, ...(A.calc || {}) }, n(p.costo) || 0);
+    const pvReal = n(A.precio_venta_real) ?? (isFinite(calc.pv) ? calc.pv : null);
+    const pf = n(p.proveedores_foto);
+    return {
+      proveedores_cat: pf == null ? null : pf >= 5 ? '5 o más' : String(Math.max(1, Math.round(pf))),
+      ticket: ticketOpcion(pvReal),
+      catalogo_publico: 'Sí',
+      precio_venta_real: pvReal,
+    };
+  }
+  function puntuarHoja(A, defs = {}) {
+    let pts = 0;
+    for (const [k, [, , fav]] of Object.entries(HOJA_PILDORAS)) {
+      const v = opcionValida(k, A[k]) ?? defs[k] ?? null;
+      if (v != null && fav.includes(v)) pts++;
+    }
+    return { puntuacion: pts, decision: pts >= 7 ? 'Testeo fijo' : pts >= 5 ? 'Testeo opcional' : 'No testear' };
+  }
+  const claseDecision = (d) => (/fijo/i.test(d || '') ? 'fijo' : /opcional/i.test(d || '') ? 'opcional' : /no/i.test(d || '') ? 'no' : '');
+
   function contenidoAnalisis(p, datos, meta) {
     const A = { ...datos };
-    let pend = {};
+    const defs = defaultsHoja(p, A);
+    let pend = {}; let primera = true;
+    let ticketManual = A.ticket_manual === true; // si lo elegiste a mano, ya no sigue al precio
     const estadoG = h('span', { class: 'guardado' });
     const enviar = async () => {
       const parcial = pend; pend = {};
@@ -1368,70 +1422,102 @@ Al final dame un JSON: {"fuente":"anuncios","items":[{"producto_id":123,"nota":"
         const donde = await guardarAnalisis(p.id, parcial);
         estadoG.textContent = donde === 'motor' ? 'Guardado en tu USB ✓' : 'Guardado en este navegador (el motor aún no guarda análisis)';
         estadoG.className = 'guardado' + (donde === 'motor' ? '' : ' medio');
+        if (S.vistas.analizados) S.vistas.analizados.sucia = true;
       } catch (e) { estadoG.textContent = ''; const m = errorTexto(e); if (m) aviso(m, 'error'); }
     };
     const enviarLuego = debounce(enviar, 800);
     anVaciar = () => { if (Object.keys(pend).length) enviar(); };
-    const cambiar = (k, v) => { A[k] = v; pend[k] = v; estadoG.textContent = '…'; enviarLuego(); };
+    const resBar = h('div', { class: 'hoja-res' });
+    const pintarRes = () => {
+      const r = puntuarHoja(A, defs);
+      resBar.className = 'hoja-res ' + claseDecision(r.decision);
+      resBar.textContent = `${r.decision}, Puntuación: ${r.puntuacion}`;
+      return r;
+    };
+    const cambiar = (k, v) => {
+      if (primera) { // la primera vez que se guarda, también van los valores precargados
+        primera = false;
+        for (const [dk, dv] of Object.entries(defs)) if (dv != null && (A[dk] == null || A[dk] === '') && dk !== k) { A[dk] = dv; pend[dk] = dv; }
+      }
+      A[k] = v; pend[k] = v;
+      const r = pintarRes(); pend.puntuacion = r.puntuacion; pend.decision = r.decision; A.puntuacion = r.puntuacion; A.decision = r.decision;
+      estadoG.textContent = '…'; enviarLuego();
+    };
 
-    // Controles de la tabla
+    // Controles
     const txt = (k, ph, multi) => {
       const el = h(multi ? 'textarea' : 'input', { class: 'input', placeholder: ph || '', rows: multi ? '2' : null, value: A[k] == null ? '' : String(A[k]) });
       el.addEventListener('input', () => cambiar(k, el.value)); return el;
     };
-    const entero = (k, ph) => {
-      const el = h('input', { class: 'input', type: 'number', min: '0', inputmode: 'numeric', placeholder: ph == null ? '' : String(ph), value: n(A[k]) == null ? '' : n(A[k]) });
+    const entero = (k, ph, def) => {
+      const el = h('input', { class: 'input', type: 'number', min: '0', step: '100', inputmode: 'numeric', placeholder: ph || '', value: n(A[k]) ?? def ?? '' });
       el.addEventListener('input', () => cambiar(k, el.value === '' ? null : Math.round(Number(el.value)))); return el;
     };
-    const sino = (k, booleano) => {
-      const val = A[k] === true || A[k] === 'sí' || A[k] === 'si' ? 'sí' : A[k] === false || A[k] === 'no' ? 'no' : '';
-      const el = selectDe([['', '—'], ['sí', 'Sí'], ['no', 'No']], val);
-      el.addEventListener('change', () => cambiar(k, el.value === '' ? null : booleano ? el.value === 'sí' : el.value)); return el;
+    const pildoras = {};
+    const pildora = (k) => {
+      const [, ops, fav] = HOJA_PILDORAS[k];
+      const guardado = A[k];
+      const valido = opcionValida(k, guardado);
+      const inicial = valido ?? (guardado == null || guardado === '' ? defs[k] : null) ?? '';
+      const sel = selectDe([['', 'Elegir…'], ...ops], inicial, { class: 'pill', 'aria-label': HOJA_PILDORAS[k][0] });
+      const pintar = () => { sel.className = 'pill ' + (sel.value === '' ? 'vacia' : fav.includes(sel.value) ? 'fav' : 'desf'); };
+      sel.addEventListener('change', () => { if (k === 'ticket') { ticketManual = true; A.ticket_manual = pend.ticket_manual = true; } pintar(); cambiar(k, sel.value || null); });
+      pintar();
+      pildoras[k] = { sel, pintar };
+      const nota = guardado != null && guardado !== '' && !valido && typeof guardado !== 'object'
+        ? h('div', { class: 'hoja-nota' }, 'Nota guardada: ', String(guardado)) : null;
+      return [sel, nota];
     };
-    const opciones = (k, ops) => { const el = selectDe([['', '—'], ...ops], A[k] || ''); el.addEventListener('change', () => cambiar(k, el.value || null)); return el; };
-    const fijo = (...kids) => h('div', { class: 'fijo' }, kids);
-    const fila = (t, ctrl, ayuda) => h('tr', null, h('th', { scope: 'row' }, t, ayuda ? h('small', null, ayuda) : null), h('td', null, ctrl));
+    const fila = (t, ...ctrl) => h('tr', null, h('th', { scope: 'row' }, t), h('td', null, ctrl));
+    const sugEl = h('b');
+    const pvReal = entero('precio_venta_real', '$', defs.precio_venta_real);
+    pvReal.addEventListener('input', () => { // el ticket sigue al precio real mientras no lo elijas a mano
+      if (ticketManual || !pildoras.ticket) return;
+      const t = ticketOpcion(n(pvReal.value)); defs.ticket = t;
+      pildoras.ticket.sel.value = t || ''; pildoras.ticket.pintar();
+      if (t && A.ticket !== t) cambiar('ticket', t); else pintarRes();
+    });
+    const pintarSug = () => { const r = calcularCOD({ ...CALC_DEF, ...(A.calc || {}) }, n(p.costo) || 0); sugEl.textContent = copF(r.sugerido); };
+    pintarSug();
 
-    // Calculadora (se crea primero porque el ticket depende del precio de venta)
-    const ticketEl = h('b');
-    const pintarTicket = (pv) => {
-      const t = ticketDe(pv);
-      vaciar(ticketEl, t ? h('span', { class: 'ticket ticket-' + t }, t[0].toUpperCase() + t.slice(1)) : '—', isFinite(pv) ? h('span', { class: 'muted' }, ` · precio ${copF(pv)}`) : null);
-      if (t && A.ticket !== t) cambiar('ticket', t);
-    };
-    const calc = calculadoraCOD(p, A.calc, (c) => cambiar('calc', c), pintarTicket);
+    const hoja = h('table', { class: 'hoja' }, h('tbody', null,
+      fila('PRECIO PROVEEDOR', h('b', null, cop(p.costo))),
+      fila('¿CANTIDAD DE PROVEEDORES?', pildora('proveedores_cat'), n(p.proveedores_foto) != null ? h('small', { class: 'muted' }, ` Por foto: ${p.proveedores_estimado ? '≈' : ''}${num(p.proveedores_foto)}`) : null),
+      fila('PRECIO DE VENTA SUGERIDO', sugEl, h('small', { class: 'muted' }, ' (de la calculadora)')),
+      fila('PRECIO DE VENTA REAL', pvReal),
+      fila('¿CANTIDAD DE COMPETIDORES?', pildora('competidores')),
+      fila('PRECIO COMPETENCIA', entero('precio_competencia', '$')),
+      fila('¿SE PUEDE IMPORTAR O DESARROLLAR?', pildora('importar')),
+      fila('TICKET', pildora('ticket')),
+      fila('¿SUPLE UNA NECESIDAD?', pildora('suple_necesidad')),
+      fila('¿QUÉ NECESIDAD SUPLE?', txt('necesidad', 'Dolor o deseo que resuelve', true)),
+      fila('¿EFECTO WOW?', pildora('efecto_wow')),
+      fila('¿ANUNCIO CAUTIVADOR?', pildora('anuncio_cautivador')),
+      fila('¿ALTA PERCEPCIÓN DE VALOR?', pildora('percepcion_valor')),
+      fila('¿DISPONIBLE EN PLATAFORMAS DE CATÁLOGO PÚBLICO?', pildora('catalogo_publico')),
+      fila('¿ES BLACK?', pildora('es_black'))));
+    pintarRes();
+
+    // La calculadora flotante trabaja sobre este producto mientras la ventana esté abierta
+    Calc.contexto({
+      p, calc: A.calc,
+      alCambiar: (c) => {
+        const pvAntes = n((A.calc || {}).pv);
+        cambiar('calc', c); pintarSug();
+        if (n(c.pv) != null && n(c.pv) !== pvAntes) { pvReal.value = c.pv; pvReal.dispatchEvent(new Event('input')); }
+      },
+    });
 
     const g = ganancia(p);
     const angulos = editorAngulos(Array.isArray(A.angulos) ? A.angulos.map((x) => ({ tipo: x && x.tipo || '', frase: x && x.frase || '' })) : [], (l) => cambiar('angulos', l));
-    const tabla = h('table', { class: 'tabla-an' }, h('tbody', null,
-      fila('Producto', fijo(h('a', { href: DROPI_PRODUCTO(p.id), target: '_blank', rel: 'noopener noreferrer' }, p.nombre || `Producto ${p.id}`), h('span', { class: 'muted' }, ` · ID ${p.id}`))),
-      fila('Nombres comerciales', txt('nombres_comerciales', 'Cómo lo llaman otras tiendas')),
-      fila('Qué es', txt('que_es', 'En una frase, qué es el producto', true)),
-      fila('Precio proveedor', fijo(h('b', null, cop(p.costo)))),
-      fila('Precio sugerido proveedor', fijo(h('b', null, cop(p.sugerido)), g && g.dudoso ? h('span', { class: 'medio' }, ' · dudoso (> 10× el costo)') : null)),
-      fila('Proveedores', entero('proveedores_n', n(p.proveedores_foto) != null ? `${num(p.proveedores_foto)} por foto` : ''), n(p.proveedores_foto) != null ? `Por foto: ${p.proveedores_estimado ? '≈' : ''}${num(p.proveedores_foto)}` : null),
-      fila('Tiendas vendiendo', entero('tiendas_vendiendo')),
-      fila('Anuncios activos', entero('anuncios_activos', n(p.anuncios_activos) != null ? num(p.anuncios_activos) : '')),
-      fila('Días pautando', entero('dias_pautando')),
-      fila('¿Con landing?', sino('con_landing', true)),
-      fila('Disponibilidad', fijo(h('b', { class: claseStock(p.stock) }, `${num(p.stock)} unidades`), n(p.n_variantes) > 1 ? h('span', { class: 'muted' }, ` · ${num(p.n_variantes)} variantes`) : null,
-        n(p.mov7) != null ? h('span', { class: 'muted' }, ` · bajó ${num(p.mov7)} u. en 7 días (${num(p.dias_bajando_7 ?? 0)}/7 días)`) : null)),
-      fila('Ticket', fijo(ticketEl), 'Bajo < $100 mil · medio $100–200 mil · alto > $200 mil'),
-      fila('Efecto wow', txt('efecto_wow', '¿Qué sorprende al verlo?', true)),
-      fila('Percepción de valor', txt('percepcion_valor', '¿Parece que vale más de lo que cuesta?', true)),
-      fila('Necesidad que suple', txt('necesidad', 'Dolor o deseo que resuelve', true)),
-      fila('Quién compra', txt('quien_compra', 'A quién se le vende', true)),
-      fila('Cómo se vende', txt('como_se_vende', 'Formato del anuncio, demostración, oferta…', true)),
-      fila('Por qué lo compran', txt('por_que_compra', 'La razón de compra', true)),
-      fila('Palabras clave', txt('palabras_clave', 'Para buscar en la biblioteca y TikTok')),
-      fila('Precio competencia', entero('precio_competencia', '$')),
-      fila('Importar / desarrollar', opciones('importar_desarrollar', [['importar', 'Importar'], ['desarrollar', 'Desarrollar'], ['ya en Dropi', 'Ya está en Dropi']])),
-      fila('Anuncio cautivador', txt('anuncio_cautivador', 'Enlace o descripción del mejor anuncio')),
-      fila('¿Black? · ¿quemado? · ¿genérico?', h('div', { class: 'fila3' },
-        h('label', null, 'Black', sino('es_black')), h('label', null, 'Quemado', sino('quemado')), h('label', null, 'Genérico', sino('generico')))),
-      fila('Nicho', txt('nicho', 'Salud, hogar, mascotas…')),
-      fila('Veredicto', h('div', { class: 'veredicto' }, opciones('veredicto', [['testear', 'Testear'], ['no testear', 'No testear'], ['falta info', 'Falta info']]), txt('motivo', 'Motivo del veredicto', true))),
-      fila('Ángulos de venta', angulos)));
+    const enlaces = Array.isArray(A.enlaces) ? A.enlaces.filter((x) => x && /^https?:/i.test(urlSegura(x.url))) : [];
+    const detalle = h('table', { class: 'tabla-an' }, h('tbody', null,
+      ...[['Qué es', txt('que_es', 'En una frase, qué es', true)], ['Quién compra', txt('quien_compra', 'A quién se le vende', true)],
+        ['Cómo se vende', txt('como_se_vende', 'Formato del anuncio, demostración, oferta…', true)], ['Por qué lo compran', txt('por_que_compra', 'La razón de compra', true)],
+        ['Ángulos de venta', angulos], ['Palabras clave', txt('palabras_clave', 'Para buscar en la biblioteca y TikTok')],
+        ['Nombres comerciales', txt('nombres_comerciales', 'Cómo lo llaman otras tiendas')],
+        ['Enlaces', enlaces.length ? h('div', { class: 'enlaces', style: { marginTop: 0 } }, enlaces.map((x) => h('a', { class: 'btn btn-sm', href: urlSegura(x.url), target: '_blank', rel: 'noopener noreferrer' }, x.texto || 'Enlace'))) : h('span', { class: 'muted' }, '—')],
+      ].map(([t, c]) => h('tr', null, h('th', { scope: 'row' }, t), h('td', null, c)))));
 
     // Importar la respuesta de Claude (bloque JSON)
     const pegado = h('textarea', { class: 'input', rows: '3', placeholder: 'Pega aquí la respuesta de Claude (con su bloque JSON) y toca Importar.' });
@@ -1441,38 +1527,41 @@ Al final dame un JSON: {"fuente":"anuncios","items":[{"producto_id":123,"nota":"
       if (!obj || typeof obj !== 'object') { aviso('No encontré un JSON válido en lo que pegaste.', 'error'); return; }
       let k2 = 0;
       for (const k of CAMPOS_ANALISIS) {
-        if (!(k in obj) || k === 'calc') continue;
+        if (!(k in obj) || k === 'calc' || k === 'puntuacion' || k === 'decision') continue;
         let v = obj[k];
         if (CAMPOS_ENTEROS.includes(k)) v = n(String(v).replace(/[^\d.-]/g, '')) == null ? null : Math.round(n(String(v).replace(/[^\d.-]/g, '')));
         else if (k === 'angulos') v = Array.isArray(v) ? v.filter((x) => x && typeof x === 'object').map((x) => ({ tipo: String(x.tipo || ''), frase: String(x.frase || '') })) : [];
         else if (k === 'enlaces') v = Array.isArray(v) ? v.filter((x) => x && urlSegura(x.url)).map((x) => ({ texto: String(x.texto || x.url), url: String(x.url) })) : [];
         else if (k === 'con_landing') v = v === true || /^s[ií]/i.test(String(v)) ? true : v === false || /^no/i.test(String(v)) ? false : null;
+        else if (HOJA_PILDORAS[k]) v = opcionValida(k, v) ?? (v == null ? null : String(v));
         else if (v != null && typeof v === 'object') continue;
         else if (v != null) v = String(v);
         pend[k] = v; A[k] = v; k2++;
       }
       if (!k2) { aviso('El JSON no trae campos del análisis.', 'error'); return; }
+      const r = puntuarHoja(A, defs); pend.puntuacion = A.puntuacion = r.puntuacion; pend.decision = A.decision = r.decision;
       enviar().then(() => { aviso(`Importé ${k2} campos del análisis.`, 'ok'); vaciar($('#analisis-body'), contenidoAnalisis(p, A, meta)); });
     } }, 'Importar');
 
-    const enlaces = Array.isArray(A.enlaces) ? A.enlaces.filter((x) => x && /^https?:/i.test(urlSegura(x.url))) : [];
     return h('div', { class: 'an' },
       h('div', { class: 'an-head' },
         h('div', null,
-          h('h2', null, 'Análisis del producto'),
-          h('div', { class: 'ids' }, p.nombre || `Producto ${p.id}`, ` · ID ${p.id}`, meta && meta.actualizado ? ` · actualizado ${hace(meta.actualizado)}${meta.autor ? ` por ${meta.autor}` : ''}` : '')),
+          h('h2', null, p.nombre || `Producto ${p.id}`),
+          h('div', { class: 'ids' }, `ID ${p.id}`, p.sku ? ` · SKU ${p.sku}` : '', ` · stock ${num(p.stock)}`, meta && meta.actualizado ? ` · análisis ${hace(meta.actualizado)}${meta.autor ? ` (${meta.autor})` : ''}` : ''),
+          g && g.dudoso ? h('div', { class: 'medio', style: { fontSize: '12.5px' } }, 'Ojo: el sugerido de Dropi es más de 10× el costo (dato raro).') : null),
         h('div', { class: 'acciones' },
           botonTesteo(p, () => A, 'btn btn-testeo btn-grande'),
           botonAnalizar(p, () => A, 'btn'),
           h('a', { class: 'btn', href: DROPI_PRODUCTO(p.id), target: '_blank', rel: 'noopener noreferrer' }, 'Ver en Dropi ↗'),
           estadoG)),
       h('div', { class: 'an-top' },
-        h('div', null, galeriaGrande(p), enlacesBusqueda(p),
-          enlaces.length ? h('div', { class: 'enlaces' }, enlaces.map((x) => h('a', { class: 'btn btn-sm', href: urlSegura(x.url), target: '_blank', rel: 'noopener noreferrer' }, x.texto || 'Enlace'))) : null),
-        h('div', null, h('div', { class: 'bloque', style: { marginTop: 0 } }, h('h3', null, 'Calculadora COD'), calc))),
-      h('div', { class: 'bloque' }, h('h3', null, 'Tabla de la mentoría'), h('div', { class: 'tabla-wrap' }, tabla)),
-      h('div', { class: 'bloque' }, h('h3', null, 'Traer la respuesta de Claude'),
-        h('p', { class: 'muted', style: { margin: '0 0 8px', fontSize: '13px' } }, 'Toca “Analizar con Claude”, y cuando te responda copia todo y pégalo aquí: se llenan los campos de la tabla.'),
+        h('div', null, galeriaGrande(p), enlacesBusqueda(p)),
+        h('div', null,
+          h('div', { class: 'hoja-wrap' }, hoja, resBar),
+          h('div', { class: 'acciones' }, h('button', { type: 'button', class: 'btn', onclick: () => Calc.abrir() }, iconoCalc(16), ' Abrir calculadora')))),
+      h('details', { class: 'bloque mas-detalle' }, h('summary', null, 'Más detalle'), h('div', { class: 'tabla-wrap', style: { marginTop: '10px' } }, detalle),
+        h('h3', { style: { marginTop: '16px' } }, 'Traer la respuesta de Claude'),
+        h('p', { class: 'muted', style: { margin: '0 0 8px', fontSize: '13px' } }, 'Toca “Analizar con Claude”; cuando te responda, copia todo y pégalo aquí: se llenan la hoja y el detalle.'),
         pegado, h('div', { style: { marginTop: '8px' } }, importar)));
   }
 
@@ -1492,57 +1581,198 @@ Al final dame un JSON: {"fuente":"anuncios","items":[{"producto_id":123,"nota":"
     return caja;
   }
 
-  function calculadoraCOD(p, guardado, alGuardar, alPv) {
-    const c = { ...CALC_DEF, ...(guardado && typeof guardado === 'object' ? guardado : {}) };
-    const prov = n(p.costo) || 0;
-    const out = {};
-    const salida = (k) => (out[k] = h('b'));
-    const entrada = (k, etq, suf) => {
-      const el = h('input', { class: 'input', type: 'number', min: '0', step: suf === '%' ? '1' : '500', inputmode: 'numeric', value: c[k] });
-      el.addEventListener('input', () => { c[k] = el.value === '' ? CALC_DEF[k] : Number(el.value); recalcular(true); });
-      return h('label', { class: 'campo' }, etq + (suf ? ` (${suf})` : ''), el);
-    };
-    const pvIn = h('input', { class: 'input pv', type: 'number', min: '0', step: '100', inputmode: 'numeric', value: n(c.pv) ?? '' });
-    pvIn.addEventListener('change', () => { const v = n(pvIn.value); c.pv = v && v > 0 ? arriba100(v) : null; pvIn.value = c.pv ?? ''; recalcular(true); });
-    pvIn.addEventListener('input', () => { const v = n(pvIn.value); c.pv = v && v > 0 ? v : null; recalcular(false); });
-    const usarSug = h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { const r = calcularCOD({ ...c, pv: null }, prov); if (isFinite(r.sugerido)) { c.pv = arriba100(r.sugerido); pvIn.value = c.pv; recalcular(true); } } }, 'Usar sugerido');
-    const ofertas = h('tbody');
-    const guardarLuego = debounce(() => alGuardar({ ...c }), 400);
-    function recalcular(guardarYa) {
-      const r = calcularCOD(c, prov);
-      out.fleteDev.textContent = copF(r.fleteDev); out.cpaCost.textContent = copF(r.cpaCost); out.costos.textContent = copF(r.costos);
-      out.sugerido.textContent = copF(r.sugerido); out.utilidad.textContent = copF(r.utilidad);
-      out.utilidad.className = r.utilidad > 0 ? 'bueno' : 'malo';
-      out.pct.textContent = isFinite(r.pctUtilidad) ? `${r.pctUtilidad.toFixed(1).replace('.', ',')} %` : '—';
-      out.pct.className = r.pctUtilidad >= n(c.util) ? 'bueno' : r.pctUtilidad > 0 ? 'medio' : 'malo';
-      out.breakeven.textContent = copF(r.breakeven);
-      pvIn.placeholder = isFinite(r.sugerido) ? `Sugerido ${FMT_N.format(arriba100(r.sugerido))}` : '';
-      vaciar(ofertas, r.ofertas.map((o) => h('tr', null, h('td', null, `${o.u} ${o.u === 1 ? 'unidad' : 'unidades'}`), h('td', { class: 'num' }, o.u === 1 ? '—' : `${o.desc} %`),
-        h('td', { class: 'num' }, copF(o.valor)), h('td', { class: 'num ' + (o.utilidad > 0 ? 'bueno' : 'malo') }, copF(o.utilidad)))));
-      if (n(c.efec) <= n(c.canc)) out.cpaCost.textContent = 'efectividad ≤ cancelados';
-      alPv(r.pv);
-      if (guardarYa) guardarLuego();
-    }
-    const caja = h('div', { class: 'calc' },
-      h('div', { class: 'calc-prov' }, 'Precio proveedor: ', h('b', null, cop(prov))),
-      h('div', { class: 'calc-in' },
-        entrada('flete', 'Flete', '$'), entrada('cpa', 'CPA', '$'), entrada('util', 'Utilidad buscada', '%'),
-        entrada('efec', 'Efectividad', '%'), entrada('canc', 'Cancelados', '%'), entrada('aj', 'Ajuste ofertas', '$'),
-        entrada('d2', 'Desc. 2 unidades', '%'), entrada('d3', 'Desc. 3 unidades', '%')),
-      h('div', { class: 'calc-out' },
-        h('div', null, h('small', null, 'Flete con devolución'), salida('fleteDev')),
-        h('div', null, h('small', null, 'CPA costeado'), salida('cpaCost')),
-        h('div', null, h('small', null, 'Costos totales'), salida('costos')),
-        h('div', null, h('small', null, 'Precio sugerido'), salida('sugerido'))),
-      h('div', { class: 'calc-pv' }, h('label', { class: 'campo' }, 'Precio de venta (se redondea hacia arriba a 100)', pvIn), usarSug),
-      h('div', { class: 'calc-out' },
-        h('div', null, h('small', null, 'Utilidad real'), salida('utilidad')),
-        h('div', null, h('small', null, '% utilidad'), salida('pct')),
-        h('div', null, h('small', null, 'CPA breakeven'), salida('breakeven'))),
-      h('table', { class: 'tabla var-tabla' }, h('thead', null, h('tr', null, h('th', null, 'Oferta'), h('th', { class: 'num' }, 'Desc.'), h('th', { class: 'num' }, 'Valor'), h('th', { class: 'num' }, 'Utilidad'))), ofertas));
-    recalcular(false);
-    return caja;
+  function iconoCalc(tam = 22) {
+    return s('svg', { viewBox: '0 0 24 24', width: tam, height: tam, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'aria-hidden': 'true' },
+      s('rect', { x: 5, y: 3, width: 14, height: 18, rx: 2.5 }), s('path', { d: 'M8 7h8M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h.01M15.5 18h.01' }));
   }
+
+  // ================= Calculadora flotante ("Desglose de costos", diseño oscuro del artefacto) =================
+  const Calc = (() => {
+    const DEF = { prov: 30000, flete: 23000, cpa: 15000, util: 10, efec: 75, canc: 20, d2: 20, d3: 30, aj: 4000, pv: null };
+    const PCT = { util: 1, efec: 1, canc: 1, d2: 1, d3: 1 };
+    const dlg = $('#calc-dlg'); const cuerpo = $('#calc-body');
+    let st = { ...DEF }; let ctx = null; const inp = {}; const out = {};
+    const FMT = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
+    const money = (v) => (isFinite(v) ? FMT.format(Math.round(v)) + ' COP' : '—');
+    const dec = (v) => (v / 100).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const digitos = (v) => { const d = String(v).replace(/[^\d]/g, ''); return d ? parseInt(d, 10) : 0; };
+    const signo = (el, v) => { el.classList.toggle('pos', v >= 0.5); el.classList.toggle('neg', v <= -0.5); };
+    function calcular() {
+      const r = calcularCOD(st, st.prov);
+      return { ...r, utc: r.sugerido - r.costos };
+    }
+    function render(saltar) {
+      for (const k of Object.keys(inp)) if (k !== saltar) inp[k].value = PCT[k] ? String(st[k]) : FMT.format(st[k] ?? 0);
+      const r = calcular();
+      out.f_fdev.textContent = 'flete ÷ ' + dec(st.efec);
+      out.f_cpac.textContent = 'CPA ÷ ' + dec(st.efec - st.canc) + ' (efect. − cancel.)';
+      out.f_sug.textContent = 'costos ÷ ' + dec(100 - st.util);
+      out.fdev.textContent = money(r.fleteDev); out.cpac.textContent = money(r.cpaCost); out.tot.textContent = money(r.costos);
+      out.utc.textContent = money(r.utc); out.sug.textContent = money(r.sugerido);
+      out.utr.textContent = money(r.utilidad); signo(out.utr, r.utilidad);
+      out.pct.textContent = isFinite(r.pctUtilidad) ? r.pctUtilidad.toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %' : '—'; signo(out.pct, r.utilidad);
+      out.be.textContent = money(r.breakeven); signo(out.be, r.breakeven);
+      out.v2.textContent = money(r.ofertas[1].valor); out.u2.textContent = money(r.ofertas[1].utilidad); signo(out.u2, r.ofertas[1].utilidad);
+      out.v3.textContent = money(r.ofertas[2].valor); out.u3.textContent = money(r.ofertas[2].utilidad); signo(out.u3, r.ofertas[2].utilidad);
+    }
+    const guardarLuego = debounce(() => {
+      const c = { flete: st.flete, cpa: st.cpa, util: st.util, efec: st.efec, canc: st.canc, d2: st.d2, d3: st.d3, aj: st.aj, pv: st.pv };
+      if (ctx) ctx.alCambiar(c); else guardar('calc', st);
+    }, 400);
+    function cambio(saltar) { render(saltar); guardarLuego(); }
+    function stepper(k, paso, chico) {
+      const el = h('input', { inputmode: 'numeric', autocomplete: 'off', 'aria-label': k });
+      el.addEventListener('input', () => { st[k] = digitos(el.value); if (PCT[k] && st[k] > 100) st[k] = 100; el.value = el.value.replace(/[^\d.]/g, ''); cambio(k); });
+      el.addEventListener('blur', () => render());
+      el.addEventListener('focus', () => el.select());
+      inp[k] = el;
+      return h('div', { class: 'stepper' + (chico ? ' sm' : '') },
+        h('button', { type: 'button', 'aria-label': 'Restar', onclick: () => { st[k] = Math.max(0, (st[k] || 0) - paso); cambio(); } }, '−'), el,
+        h('button', { type: 'button', 'aria-label': 'Sumar', onclick: () => { st[k] = (st[k] || 0) + paso; if (PCT[k] && st[k] > 100) st[k] = 100; cambio(); } }, '+'));
+    }
+    const o = (k) => (out[k] = h('div', { class: 'val' }));
+    const fx = (k) => (out[k] = h('small'));
+    const fila = (cls, lbl, der) => h('div', { class: 'row ' + cls }, lbl, der);
+    const ed = (t, extra) => h('div', { class: 'lbl' }, h('span', { class: 'tag' }, 'Editable'), h('b', null, t), extra || null);
+    const lb = (t, sub) => h('div', { class: 'lbl' }, h('b', null, t), typeof sub === 'string' ? h('small', null, sub) : sub);
+    const titulo = h('span', { class: 'calc-prod' });
+    function montar() {
+      const pct = (k, t) => h('div', { class: 'param' }, h('label', null, t, ' ', h('span', null, '%')), stepper(k, 1, true));
+      const desc = (k) => { const el = h('input', { inputmode: 'numeric', 'aria-label': 'Descuento' }); el.addEventListener('input', () => { st[k] = Math.min(100, digitos(el.value)); cambio(k); }); inp[k] = el; return el; };
+      vaciar(cuerpo, h('div', { class: 'calc-wrap' },
+        h('div', { class: 'calc-top' }, titulo, h('button', { type: 'button', class: 'calc-x', 'aria-label': 'Cerrar calculadora', onclick: () => dlg.close() }, '×')),
+        h('div', { class: 'col' },
+          h('div', { class: 'card' },
+            h('div', { class: 'head' }, h('h2', null, 'Desglose de costos'), h('span', { class: 'cur' }, 'COP')),
+            fila('in', ed('Precio proveedor'), stepper('prov', 1000)),
+            fila('in', ed('Flete base'), stepper('flete', 1000)),
+            fila('', lb('Flete con devoluciones', fx('f_fdev')), o('fdev')),
+            fila('in', ed('CPA base'), stepper('cpa', 1000)),
+            fila('', lb('CPA costeado', fx('f_cpac')), o('cpac')),
+            fila('strong', lb('Costos totales', 'proveedor + flete dev. + CPA cost.'), o('tot')),
+            fila('', lb('Utilidad calculada', 'sugerido − costos'), o('utc')),
+            fila('sug', lb('Precio de venta sugerido', fx('f_sug')), o('sug')),
+            fila('in', ed('Precio de venta manual', h('button', { type: 'button', class: 'link', onclick: () => { const r = calcular(); if (isFinite(r.sugerido)) { st.pv = arriba100(r.sugerido); cambio(); } } }, 'Usar el sugerido')), stepper('pv', 100)),
+            fila('strong', lb('Utilidad real', 'precio manual − costos'), o('utr')),
+            fila('', lb('% de utilidad', 'utilidad real ÷ costos'), o('pct')),
+            fila('strong', lb('CPA breakeven', 'CPA base + utilidad real'), o('be')))),
+        h('div', { class: 'col' },
+          h('div', { class: 'card' }, h('div', { class: 'head' }, h('h2', null, 'Parámetros'), h('span', { class: 'cur' }, '%')),
+            h('div', { class: 'params' }, pct('util', 'Utilidad'), pct('efec', 'Efectividad'), pct('canc', 'Cancelados/rech.'))),
+          h('div', { class: 'card' }, h('div', { class: 'head' }, h('h2', null, 'Ofertas de cantidad'), h('span', { class: 'cur' }, 'COP')),
+            h('div', { class: 'offers' },
+              h('div', { class: 'offer' }, h('div', { class: 't' }, '2 unidades · −', desc('d2'), '%'), h('div', { class: 'kv' }, h('span', null, 'Valor'), (out.v2 = h('b'))), h('div', { class: 'kv' }, h('span', null, 'Utilidad'), (out.u2 = h('b')))),
+              h('div', { class: 'offer' }, h('div', { class: 't' }, '3 unidades · −', desc('d3'), '%'), h('div', { class: 'kv' }, h('span', null, 'Valor'), (out.v3 = h('b'))), h('div', { class: 'kv' }, h('span', null, 'Utilidad'), (out.u3 = h('b'))))),
+            h('div', { class: 'extra' }, h('span', null, 'Ajuste fijo por oferta (calculadora de la mentoría: 4.000)'), stepper('aj', 1000))),
+          h('div', { class: 'card notes' }, h('h2', null, 'Fórmulas fijas'), h('ul', null,
+            h('li', null, 'Flete con devoluciones = ', h('code', null, 'flete ÷ efectividad')),
+            h('li', null, 'CPA costeado = ', h('code', null, 'CPA base ÷ (efectividad − cancelados)')),
+            h('li', null, 'Costos totales = ', h('code', null, 'proveedor + flete dev. + CPA costeado')),
+            h('li', null, 'Precio sugerido = ', h('code', null, 'costos ÷ (1 − utilidad %)')),
+            h('li', null, 'Utilidad real = ', h('code', null, 'precio manual − costos'), ' · CPA breakeven = ', h('code', null, 'CPA base + utilidad real')),
+            h('li', null, 'Oferta valor = ', h('code', null, 'unidades × precio manual × (1 − descuento) + ajuste')),
+            h('li', null, 'Oferta utilidad = ', h('code', null, 'valor − (unidades × proveedor + flete dev. + CPA costeado)'), '. Flete y CPA se pagan una vez por pedido.')),
+          h('p', { style: { margin: '10px 0 0' } }, h('button', { type: 'button', class: 'reset', onclick: () => { st = { ...DEF, prov: ctx ? n(ctx.p.costo) ?? DEF.prov : DEF.prov }; st.pv = arriba100(calcular().sugerido); cambio(); } }, 'Volver a los valores por defecto'))))));
+    }
+    function abrir() {
+      if (ctx) {
+        st = { ...DEF, ...(ctx.calc && typeof ctx.calc === 'object' ? ctx.calc : {}), prov: n(ctx.p.costo) ?? DEF.prov };
+        titulo.textContent = 'Producto: ' + (ctx.p.nombre || ctx.p.id) + ' · se guarda en su análisis';
+      } else {
+        st = { ...DEF, ...leer('calc', {}) };
+        titulo.textContent = 'Calculadora libre (sin producto abierto)';
+      }
+      for (const k of Object.keys(DEF)) if (k !== 'pv' && !isFinite(n(st[k]))) st[k] = DEF[k];
+      if (n(st.pv) == null || n(st.pv) <= 0) { const r = calcularCOD({ ...st, pv: null }, st.prov); st.pv = isFinite(r.sugerido) ? arriba100(r.sugerido) : 0; }
+      render();
+      if (!dlg.open) dlg.showModal();
+    }
+    function contexto(c) { ctx = c; if (c) c.calc = c.calc || null; }
+    montar();
+    $('#calc-fab').addEventListener('click', abrir);
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', () => { if (ctx && ctx.p) { /* lo pendiente ya va por guardarLuego */ } });
+    return { abrir, contexto };
+  })();
+
+  // ================= Vistas: Analizados y Testeados =================
+  function partesItem(it) {
+    const p = it && it.producto && typeof it.producto === 'object' ? { ...it.producto } : { ...(it || {}) };
+    if (p.id == null && it && it.producto_id != null) p.id = it.producto_id;
+    const an = it && it.analisis ? it.analisis : (p.analisis || null);
+    const datos = { ...(analisisLocal(p.id) || {}), ...datosAnalisis(an) };
+    return { p, datos, fecha: (an && an.actualizado) || it.actualizado || null, testeo: it && it.testeo ? it.testeo : null };
+  }
+  function tarjetaHoja(it, modo) {
+    const { p, datos, fecha, testeo } = partesItem(it);
+    const r = n(datos.puntuacion) != null && datos.decision ? { puntuacion: n(datos.puntuacion), decision: datos.decision } : puntuarHoja(datos, defaultsHoja(p, datos));
+    const abrir = () => abrirAnalisis(p.id, p);
+    const pvReal = n(datos.precio_venta_real) ?? n((datos.calc || {}).pv);
+    return h('article', { class: 'card', tabindex: '0', 'aria-label': p.nombre || 'Producto', onclick: abrir, onkeydown: (e) => { if (e.key === 'Enter') abrir(); } },
+      h('div', { class: 'card-img' }, imagen(p.imagen_url, p.nombre), h('div', { class: 'insignia' }, insignia(p.insignia)), botonLupa(p)),
+      h('div', { class: 'card-body' },
+        h('h3', { class: 'card-title', title: p.nombre || '' }, p.nombre || `Producto ${p.id}`),
+        h('div', { class: 'precio' }, h('span', { class: 'costo' }, cop(p.costo)), pvReal ? h('span', { class: 'sug' }, 'Venta ', cop(pvReal)) : null),
+        h('div', null, h('span', { class: 'pill-dec ' + claseDecision(r.decision) }, `${r.decision} · ${r.puntuacion}/10`)),
+        h('div', { class: 'muted', style: { fontSize: '12px' } },
+          modo === 'testeados' ? `Testeo: ${testeo && testeo.dia ? fmtDia(testeo.dia) : '—'}` : (fecha ? `Analizado: ${fmtFechaHora(fecha)}` : 'Analizado'),
+          modo === 'testeados' && fecha ? ` · análisis ${fmtDia(fecha)}` : ''),
+        h('div', { class: 'card-acc' },
+          h('button', { type: 'button', class: 'btn btn-xs btn-lupa', onclick: (e) => { e.stopPropagation(); abrir(); } }, iconoLupa(13), ' Lupa'),
+          modo === 'analizados' ? botonTesteo(p, () => datos, 'btn btn-xs btn-testeo') : null)));
+  }
+  function vistaHojas(modo) {
+    const POR = 48;
+    let cont, pagina = 0, ctrl;
+    // Motor sin la ruta nueva: armo la lista con lo que hay (análisis guardados en este navegador / elegidos en testeo).
+    async function respaldo(signal) {
+      if (modo === 'analizados') {
+        const ids = [];
+        try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(LS + 'analisis.')) ids.push(Number(k.slice((LS + 'analisis.').length))); } } catch { /* sin acceso */ }
+        const prods = await Promise.all(ids.filter(Boolean).slice(0, 96).map((id) => obtenerProducto(id).catch(() => null)));
+        const items = prods.filter(Boolean).map((p) => ({ ...p, analisis: { datos: analisisLocal(p.id) } }));
+        return { total: items.length, items, respaldo: true };
+      }
+      const el = (await cargarElegidos()).filter((e) => e.estado === 'testeo').sort((a, b) => b.dia.localeCompare(a.dia));
+      if (signal && signal.aborted) return { items: [] };
+      const items = await Promise.all(el.map(async (e) => {
+        const p = e.producto && typeof e.producto === 'object' ? e.producto : await obtenerProducto(e.producto_id).catch(() => ({ id: e.producto_id }));
+        return { ...p, id: p.id ?? e.producto_id, analisis: { datos: analisisLocal(e.producto_id) || {} }, testeo: { dia: e.dia, estado: e.estado } };
+      }));
+      return { total: items.length, items, respaldo: true };
+    }
+    function montar(root) {
+      cont = h('div');
+      root.append(h('div', { class: 'view-head' }, h('div', null,
+        h('h1', null, modo === 'analizados' ? 'Analizados' : 'Testeados'),
+        h('p', null, modo === 'analizados' ? 'Todos los productos con análisis guardado, el más reciente primero.' : 'Todos los productos que marcaste con TESTEO, con su fecha, precio real y puntuación.'))), cont);
+    }
+    async function cargar() {
+      if (ctrl) ctrl.abort();
+      ctrl = new AbortController(); const mi = ctrl;
+      vaciar(cont, esqueleto(8));
+      let r;
+      try { r = await api('GET', '/api/' + modo, { query: modo === 'analizados' ? { pagina, por: POR } : {}, signal: mi.signal }); }
+      catch (e) {
+        if (esAbort(e)) return;
+        if (noExiste(e)) { try { r = await respaldo(mi.signal); } catch (e2) { if (!esAbort(e2)) vaciar(cont, vacio('No se pudo cargar la lista', errorTexto(e2))); return; } }
+        else { vaciar(cont, vacio('No se pudo cargar la lista', errorTexto(e), h('button', { type: 'button', class: 'btn', onclick: cargar }, 'Reintentar'))); return; }
+      }
+      if (mi.signal.aborted) return;
+      const items = itemsDe(r);
+      const total = n(r && r.total) ?? items.length;
+      vaciar(cont,
+        h('div', { class: 'res-head' }, h('div', null, h('strong', null, num(total)), modo === 'analizados' ? ' productos analizados' : ' productos en testeo'),
+          r && r.respaldo ? h('span', { class: 'muted', style: { fontSize: '12.5px' } }, 'Lista armada en este navegador (el motor aún no tiene esta sección)') : null),
+        items.length ? h('div', { class: 'grid' }, items.map((it) => tarjetaHoja(it, modo)))
+          : vacio(modo === 'analizados' ? 'Aún no has analizado productos' : 'Aún no has testeado productos',
+            modo === 'analizados' ? 'Abre la lupa 🔍 de cualquier producto y llena la hoja.' : 'En la ventana de análisis toca TESTEO.'),
+        modo === 'analizados' ? paginador(total, pagina, POR, (i) => { pagina = i; cargar(); window.scrollTo({ top: 0, behavior: 'smooth' }); }) : null);
+    }
+    return { montar, cargar };
+  }
+  const Analizados = vistaHojas('analizados');
+  const Testeados = vistaHojas('testeados');
 
   // ================= Vista: Inicio =================
   const Inicio = (() => {
@@ -1649,7 +1879,7 @@ Al final dame un JSON: {"fuente":"anuncios","items":[{"producto_id":123,"nota":"
   })();
 
   // ================= Registro de vistas =================
-  const VISTAS = { inicio: Inicio, viables: Viables, buscar: Buscador, mercado: Mercado, elegidos: Elegidos, proveedores: Proveedores };
+  const VISTAS = { inicio: Inicio, viables: Viables, buscar: Buscador, mercado: Mercado, elegidos: Elegidos, analizados: Analizados, testeados: Testeados, proveedores: Proveedores };
 
   // ================= Botones del encabezado =================
   const guia = $('#guia');

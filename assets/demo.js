@@ -177,6 +177,19 @@
     ];
   }
   const guardarEleg = () => { try { localStorage.setItem(LSK, JSON.stringify(ELEG)); } catch { /* */ } };
+  // Análisis de ejemplo (v8)
+  const LSA = 'bitacora.demo.analisis';
+  let ANAL = (() => { try { return JSON.parse(localStorage.getItem(LSA)) || null; } catch { return null; } })();
+  if (!ANAL) {
+    const top = PRODS.slice().sort((a, b) => b.score - a.score);
+    ANAL = {
+      [top[0].id]: { autor: 'claude', actualizado: haceDias(0.1).toISOString(), datos: { proveedores_cat: '2', competidores: 'Menos de 2', importar: 'Sí', ticket: 'Bajo', suple_necesidad: 'Sí', necesidad: 'Alivia el dolor de cuello después del trabajo', efecto_wow: 'Sí', anuncio_cautivador: 'Sí', percepcion_valor: 'Sí', catalogo_publico: 'Sí', es_black: 'No', puntuacion: 9, decision: 'Testeo fijo', que_es: 'Masajeador eléctrico de cuello', quien_compra: 'Oficinistas de 25 a 45 años', como_se_vende: 'Video mostrando el alivio inmediato', por_que_compra: 'Dolor de cuello diario', angulos: [{ tipo: 'Dolor', frase: '¿Llegas a casa con el cuello hecho nudos?' }] } },
+      [top[3].id]: { autor: 'usuario', actualizado: haceDias(1).toISOString(), datos: { proveedores_cat: '4', competidores: '2 a 5', importar: 'No', ticket: 'Medio', suple_necesidad: 'Sí', efecto_wow: 'No', anuncio_cautivador: 'Sí', percepcion_valor: 'No', catalogo_publico: 'Sí', es_black: 'No', puntuacion: 4, decision: 'No testear' } },
+      [top[6].id]: { autor: 'usuario', actualizado: haceDias(2).toISOString(), datos: { efecto_wow: 'mucho, se ve brutal en video', proveedores_cat: '3', competidores: 'Menos de 2', importar: 'Sí', suple_necesidad: 'Sí', anuncio_cautivador: 'Sí', percepcion_valor: 'Sí', es_black: 'No' } },
+    };
+    if (!ELEG.some((e) => e.estado === 'testeo')) ELEG.push({ dia: diaStr(haceDias(2)), producto_id: top[0].id, estado: 'testeo', notas: '', analisis: null });
+  }
+  const guardarAnal = () => { try { localStorage.setItem(LSA, JSON.stringify(ANAL)); } catch { /* */ } };
 
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   const err = (status, msg) => { const e = new Error(msg); e.status = status; return e; };
@@ -239,6 +252,30 @@
       }
       if ((m = ruta.match(/^\/api\/elegidos\/([\d-]+)\/(\d+)$/)) && metodo === 'DELETE') {
         ELEG = ELEG.filter((e) => !(e.dia === m[1] && e.producto_id === Number(m[2]))); guardarEleg(); return { ok: true };
+      }
+      // ---- v8: análisis, analizados, testeados (?viejo=1 simula un motor que aún no tiene estas rutas) ----
+      const viejo = new URLSearchParams(location.search).get('viejo') === '1';
+      if (!viejo && (m = ruta.match(/^\/api\/producto\/(\d+)\/analisis$/))) {
+        const id = Number(m[1]);
+        if (metodo === 'PUT') { ANAL[id] = { datos: { ...((ANAL[id] || {}).datos || {}), ...(body || {}) }, autor: 'usuario', actualizado: new Date().toISOString() }; guardarAnal(); return { producto_id: id, ...ANAL[id] }; }
+        if (!ANAL[id]) throw err(404, 'Sin análisis');
+        return { producto_id: id, ...ANAL[id] };
+      }
+      if (!viejo && (m = ruta.match(/^\/api\/producto\/(\d+)\/testeo$/)) && metodo === 'POST') {
+        const id = Number(m[1]); const dia = diaStr(new Date());
+        const i = ELEG.findIndex((e) => e.dia === dia && e.producto_id === id);
+        if (i >= 0) ELEG[i].estado = 'testeo'; else ELEG.push({ dia, producto_id: id, estado: 'testeo', notas: '', analisis: null });
+        guardarEleg(); return ELEG.find((e) => e.dia === dia && e.producto_id === id);
+      }
+      const prodDe = (id) => { const p = PRODS.find((x) => x.id === Number(id)); return p ? resumen(p) : { id: Number(id), nombre: `Producto ${id}` }; };
+      if (!viejo && ruta === '/api/analizados') {
+        const ids = Object.keys(ANAL).sort((a, b) => String(ANAL[b].actualizado).localeCompare(String(ANAL[a].actualizado)));
+        const por = Number(q.por || 48), pg = Number(q.pagina || 0);
+        return { total: ids.length, items: ids.slice(pg * por, pg * por + por).map((id) => ({ ...prodDe(id), analisis: { producto_id: Number(id), ...ANAL[id] } })) };
+      }
+      if (!viejo && ruta === '/api/testeados') {
+        const t = ELEG.filter((e) => e.estado === 'testeo').sort((a, b) => b.dia.localeCompare(a.dia));
+        return { total: t.length, items: t.map((e) => ({ ...prodDe(e.producto_id), analisis: ANAL[e.producto_id] ? { producto_id: e.producto_id, ...ANAL[e.producto_id] } : null, testeo: { dia: e.dia, estado: e.estado } })) };
       }
       throw err(404, 'Ruta no encontrada en el demo: ' + ruta);
     },
