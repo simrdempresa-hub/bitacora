@@ -7,7 +7,7 @@
 <meta name="description" content="Bitácora: catálogo propio de Dropi Colombia para encontrar productos viables.">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/svg+xml" href="assets/icono.svg">
-<link rel="stylesheet" href="assets/app.css?v=7">
+<link rel="stylesheet" href="assets/app.css?v=8">
 </head>
 <body>
 <header class="top">
@@ -22,6 +22,8 @@
       <a role="tab" href="#buscar" data-tab="buscar">Buscador</a>
       <a role="tab" href="#mercado" data-tab="mercado">Mercado</a>
       <a role="tab" href="#elegidos" data-tab="elegidos">Elegidos</a>
+      <a role="tab" href="#analizados" data-tab="analizados">Analizados</a>
+      <a role="tab" href="#testeados" data-tab="testeados">Testeados</a>
       <a role="tab" href="#proveedores" data-tab="proveedores">Proveedores</a>
     </nav>
     <div class="top-actions">
@@ -106,6 +108,8 @@
   <section class="view" id="view-buscar" hidden></section>
   <section class="view" id="view-mercado" hidden></section>
   <section class="view" id="view-elegidos" hidden></section>
+  <section class="view" id="view-analizados" hidden></section>
+  <section class="view" id="view-testeados" hidden></section>
   <section class="view" id="view-proveedores" hidden></section>
 </main>
 
@@ -123,9 +127,12 @@
   </div>
 </dialog>
 
+<dialog class="calc-dlg" id="calc-dlg" aria-label="Calculadora de costos COD"><div id="calc-body"></div></dialog>
+<button type="button" class="calc-fab" id="calc-fab" title="Calculadora de costos COD" aria-label="Abrir calculadora de costos COD"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8 7h8M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h.01M15.5 18h.01"/></svg></button>
+
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="drop-overlay" id="drop-overlay" hidden><div>Suelta la foto para buscar productos parecidos</div></div>
 
-<script src="assets/app.js?v=7"></script>
+<script src="assets/app.js?v=8"></script>
 </body>
 </html>
