@@ -168,8 +168,10 @@
       const datos = tipo.includes('json') ? await r.json().catch(() => null) : await r.text();
       if (!r.ok) {
         const obj = datos && typeof datos === 'object' ? datos : null;
-        const msg = obj ? (obj.mensaje || obj.error || obj.detail) : null;
-        throw new ApiError(msg ? String(msg) : `El motor respondió ${r.status}`, r.status, obj && obj.error ? String(obj.error) : null);
+        const eo = obj && obj.error && typeof obj.error === 'object' ? obj.error : null; // a veces error = {error, mensaje}
+        const cod = eo ? (eo.error || eo.code || eo.codigo || null) : (obj && typeof obj.error === 'string' ? obj.error : null);
+        const msg = obj ? (obj.mensaje || (eo && (eo.mensaje || eo.message)) || (typeof obj.error === 'string' ? obj.error : null) || (typeof obj.detail === 'string' ? obj.detail : null)) : (typeof datos === 'string' && datos.length < 300 && !datos.trim().startsWith('<') ? datos : null);
+        throw new ApiError(msg ? String(msg) : `El motor respondió ${r.status}`, r.status, cod ? String(cod) : null);
       }
       return datos;
     } finally { clearTimeout(tm); }
@@ -438,6 +440,7 @@
       h('div', { class: 'insignia' }, insignia(p.insignia))),
     h('div', { class: 'card-body' },
       h('h3', { class: 'card-title', title: p.nombre || '' }, p.nombre || `Producto ${p.id}`),
+      n(p.iguales) > 0 ? h('div', { class: 'muted', style: { fontSize: '12px' }, title: 'Publicaciones con el mismo nombre, costo y sugerido (otro ID de proveedor). Se muestran como una sola tarjeta.' }, `+${num(p.iguales)} ${n(p.iguales) === 1 ? 'publicación idéntica' : 'publicaciones idénticas'}`) : null,
       opc.nota ? h('div', { class: 'nota' }, opc.nota) : null,
       opc.extra || null,
       h('div', { class: 'precio' },
@@ -1511,7 +1514,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   const claseDecision = (d) => (/fijo/i.test(d || '') ? 'fijo' : /opcional/i.test(d || '') ? 'opcional' : /no/i.test(d || '') ? 'no' : '');
 
   // ================= IA del motor (Claude Code en la USB, con el plan del usuario) =================
-  const FALTA_LOGIN = 'Inicia sesión en la app de Claude de este PC y vuelve a intentar.';
+  const FALTA_LOGIN = 'Falta conectar Claude en este computador (es aparte del chat de Claude). Pulsa «Conectar Claude» y autoriza en el navegador.';
   const IA_TIMEOUT = 200000;
   const TIPOS_ANGULO = ['Beneficio', 'Testimonio', 'Comparación', 'Validación', 'Emocional'];
   function textoErrorIA(e) {
@@ -1525,7 +1528,29 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     return errorTexto(e) || 'No se pudo completar.';
   }
   const textoIA = (e) => { const t = textoErrorIA(e); return typeof t === 'string' ? { login: false, texto: t } : t; };
-  const avisoIA = (t) => h('div', { class: 'aviso-suave' + (t.login ? ' ia-login' : '') }, t.texto);
+  // Botón «Conectar Claude»: el motor abre en el navegador el login del Claude Code de ESE computador (cualquier PC).
+  function botonConectarClaude() {
+    const estado = h('div', { class: 'ia-login-estado', role: 'status' });
+    const btn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Conectar Claude');
+    btn.addEventListener('click', async () => {
+      btn.disabled = true; estado.textContent = 'Abriendo el navegador…';
+      try {
+        const r = await api('POST', '/api/ia/login', { timeout: 30000 });
+        if (r && r.logueado) { estado.textContent = 'Claude ya está conectado ✓ Vuelve a pulsar el botón.'; return; }
+        vaciar(estado, 'Se abrió el navegador: pulsa «Autorizar» allá y vuelve aquí. ',
+          r && r.url ? h('a', { href: r.url, target: '_blank', rel: 'noopener' }, '¿No se abrió? Ábrelo aquí') : '');
+        for (let i = 0; i < 200; i++) { // hasta 10 min
+          await pausa(3000);
+          const s = await api('GET', '/api/ia/login', { timeout: 30000 }).catch(() => null);
+          if (s && s.logueado) { estado.textContent = 'Claude conectado ✓ Ya puedes volver a pulsar el botón.'; return; }
+        }
+        estado.textContent = 'No se completó la conexión. Pulsa «Conectar Claude» otra vez.';
+      } catch (e) { estado.textContent = errorTexto(e) || 'No se pudo abrir el inicio de sesión.'; }
+      finally { btn.disabled = false; }
+    });
+    return h('div', { class: 'ia-login-acciones' }, btn, estado);
+  }
+  const avisoIA = (t) => h('div', { class: 'aviso-suave' + (t.login ? ' ia-login' : '') }, t.texto, t.login ? botonConectarClaude() : '');
   // Peticiones largas (hasta 200 s): el botón muestra "trabajando… N s" y no se puede tocar dos veces.
   async function conCarga(btn, texto, fn) {
     const orig = [...btn.childNodes]; const t0 = Date.now();
@@ -2209,7 +2234,13 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         const est = sinTilde(r.estado || r.status || '');
         alAvance({ ...r, seg: Math.round((Date.now() - ini) / 1000) });
         if (TRABAJO_LISTO.includes(est)) return r;
-        if (TRABAJO_ERROR.includes(est)) throw new ApiError(String(r.mensaje || r.error || 'Claude no pudo terminar el trabajo.'), 502, r.error || null);
+        if (TRABAJO_ERROR.includes(est)) {
+          // el motor manda error: {error: 'falta_login', mensaje: '…'} (objeto), o a veces un texto suelto
+          const eo = r.error && typeof r.error === 'object' ? r.error : null;
+          const cod = eo ? (eo.error || eo.code || eo.codigo || null) : (typeof r.error === 'string' ? r.error : null);
+          const msj = (eo && (eo.mensaje || eo.message)) || r.mensaje || (typeof r.error === 'string' ? r.error : '') || 'Claude no pudo terminar el trabajo.';
+          throw new ApiError(String(msj), 502, cod);
+        }
         if (Date.now() - ini > 25 * 60000) throw new ApiError('El trabajo lleva más de 25 minutos. Revisa el motor e intenta otra vez.', 504);
         await pausa(4000);
       }
@@ -2234,7 +2265,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     const seg = n(a.seg) || 0; const m = Math.floor(seg / 60), s = seg % 60;
     let pct = n(a.progreso ?? a.porcentaje);
     if (pct != null && pct > 0 && pct <= 1 && !Number.isInteger(pct)) pct *= 100;
-    const det = a.mensaje || a.paso || a.detalle;
+    const det = a.mensaje || a.paso || a.detalle || (a.progreso && typeof a.progreso === 'object' ? a.progreso.mensaje : null);
     return `${base} · ${m ? `${m} min ` : ''}${s} s${pct != null ? ` · ${Math.round(pct)} %` : ''}${det ? ` · ${det}` : ''}`;
   }
   // Botón + línea de progreso enlazados a un trabajo (sobreviven a que la vista se vuelva a pintar).
