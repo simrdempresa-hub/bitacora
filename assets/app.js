@@ -1875,7 +1875,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           estadoG)),
       iaMsg,
       h('div', { class: 'an-top' },
-        h('div', null, galeriaGrande(p), enlacesBusqueda(p), bloqueStock(p.id, false)),
+        h('div', null, galeriaGrande(p), enlacesBusqueda(p), bloqueStock(p.id, false, p.costo)),
         h('div', null,
           h('div', { class: 'hoja-wrap' }, hoja, resBar),
           h('div', { class: 'acciones' }, h('button', { type: 'button', class: 'btn', onclick: () => Calc.abrir() }, iconoCalc(16), ' Abrir calculadora')))),
@@ -2121,7 +2121,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     const W = mini ? 240 : 360, H = mini ? 92 : 170;
     const top = mini ? 14 : 20, bot = mini ? 16 : 22, izq = mini ? 2 : 34, der = 2;
     const ch = H - top - bot, cw = W - izq - der;
-    const vals = dias.map((d) => n(d.stock));
+    const vals = ventasPorDia(dias);
     const max = Math.max(1, ...vals.filter((v) => v != null));
     const paso = cw / Math.max(1, dias.length); const bw = paso * 0.62;
     const y = (v) => top + ch - (v / max) * ch;
@@ -2136,40 +2136,45 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const x = izq + i * paso + (paso - bw) / 2; const v = vals[i];
       const [, mm, dd] = String(d.fecha || '').slice(0, 10).split('-');
       const etiqueta = dd && mm ? `${dd}/${mm}` : '';
-      const tip = `${etiqueta}: ${v == null ? 'sin dato' : num(v) + ' unidades'}${n(d.bajada) ? ` · bajó ${num(d.bajada)}` : ''}`;
+      const tip = `${etiqueta}: ${v == null ? 'sin dato' : 'vendió ' + num(v) + (v === 1 ? ' unidad' : ' unidades')}${n(d.stock) != null ? ` · stock ${num(d.stock)}` : ''}`;
       if (v == null) {
         kids.push(s('rect', { x, y: top + ch * 0.35, width: bw, height: ch * 0.65, rx: 3, class: 'g-sin' }, s('title', null, tip)),
           s('text', { x: x + bw / 2, y: top + ch * 0.35 - 3, class: 'g-num g-sin-t', 'text-anchor': 'middle' }, mini ? '—' : 'sin dato'));
       } else {
         const hh = Math.max(1.5, (v / max) * ch);
-        kids.push(s('rect', { x, y: top + ch - hh, width: bw, height: hh, rx: 3, class: n(d.bajada) > 0 ? 'g-bar g-baja' : 'g-bar' }, s('title', null, tip)),
+        kids.push(s('rect', { x, y: top + ch - hh, width: bw, height: hh, rx: 3, class: v > 0 ? 'g-bar g-baja' : 'g-bar' }, s('title', null, tip)),
           s('text', { x: x + bw / 2, y: top + ch - hh - 3, class: 'g-num', 'text-anchor': 'middle' }, mini && v >= 10000 ? `${Math.round(v / 1000)}k` : num(v)));
       }
       kids.push(s('text', { x: x + bw / 2, y: H - (mini ? 4 : 6), class: 'g-x', 'text-anchor': 'middle' }, etiqueta));
     });
-    return s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'g-stock' + (mini ? ' mini' : ''), role: 'img', 'aria-label': 'Stock de los últimos 8 días' }, kids);
+    return s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'g-stock' + (mini ? ' mini' : ''), role: 'img', 'aria-label': TIT_STOCK }, kids);
+  }
+  const TIT_STOCK = 'Unidades vendidas por día (8 días)';
+  // Unidades vendidas cada día = lo que bajó el stock ese día (si subió por reposición, cuenta 0).
+  function ventasPorDia(dias) {
+    return dias.map((d, i) => {
+      if (n(d.bajada) != null) return Math.max(0, n(d.bajada));
+      const a = i > 0 ? n(dias[i - 1].stock) : null, b = n(d.stock);
+      return a != null && b != null ? Math.max(0, a - b) : null;
+    });
   }
   function bajadaTotal(dias) {
-    let t = 0;
-    dias.forEach((d, i) => {
-      if (n(d.bajada) != null) t += Math.max(0, n(d.bajada));
-      else if (i > 0 && n(dias[i - 1].stock) != null && n(d.stock) != null) t += Math.max(0, n(dias[i - 1].stock) - n(d.stock));
-    });
-    return t;
+    return ventasPorDia(dias).reduce((t, v) => t + (v || 0), 0);
   }
   // Bloque que se llena solo (en mini, cuando la tarjeta se ve en pantalla)
-  function bloqueStock(id, mini) {
-    const caja = h('div', { class: 'stock8' + (mini ? ' mini' : '') }, mini ? null : h('h3', null, 'Stock de los últimos 8 días'), h('div', { class: 'skel g-skel' }));
+  function bloqueStock(id, mini, precio) {
+    const caja = h('div', { class: 'stock8' + (mini ? ' mini' : '') }, mini ? null : h('h3', null, TIT_STOCK), h('div', { class: 'skel g-skel' }));
     if (id == null) { caja.replaceChildren(); return caja; }
     const cargar = () => stockDe(id).then((r) => {
       const dias = (Array.isArray(r) ? r : r && Array.isArray(r.dias) ? r.dias : []).slice(-8);
-      if (!dias.length) { vaciar(caja, mini ? null : h('h3', null, 'Stock de los últimos 8 días'), h('p', { class: 'muted g-pie' }, 'Aún no hay historial de stock de este producto.')); return; }
-      const b = bajadaTotal(dias);
-      vaciar(caja, mini ? null : h('h3', null, 'Stock de los últimos 8 días'), graficaStock(dias, mini),
-        h('p', { class: 'g-pie' }, b > 0 ? ['Bajó ', h('b', null, num(b)), b === 1 ? ' unidad' : ' unidades', ' en 8 días'] : 'No bajó en estos 8 días',
-          r && r.simulado ? h('span', { class: 'muted' }, ' (demo)') : null));
+      if (!dias.length) { vaciar(caja, mini ? null : h('h3', null, TIT_STOCK), h('p', { class: 'muted g-pie' }, 'Aún no hay historial de stock de este producto.')); return; }
+      const b = bajadaTotal(dias); const pr = n(precio);
+      vaciar(caja, mini ? null : h('h3', null, TIT_STOCK), graficaStock(dias, mini),
+        h('p', { class: 'g-pie' }, b > 0 ? ['Vendió ', h('b', null, num(b)), b === 1 ? ' unidad' : ' unidades', ' en 8 días'] : 'No vendió en estos 8 días',
+          r && r.simulado ? h('span', { class: 'muted' }, ' (demo)') : null),
+        b > 0 && pr ? h('p', { class: 'muted g-fact', style: { fontSize: '11.5px', margin: '2px 0 0' } }, `Facturación aprox. ${cop(b * pr)} (a precio proveedor)`) : null);
     }).catch((e) => {
-      vaciar(caja, mini ? null : h('h3', null, 'Stock de los últimos 8 días'),
+      vaciar(caja, mini ? null : h('h3', null, TIT_STOCK),
         h('p', { class: 'muted g-pie' }, noExiste(e) ? 'Gráfica de stock: aún no disponible en tu motor.' : (errorTexto(e) || 'No se pudo cargar el stock.')));
     });
     if (mini && 'IntersectionObserver' in window) {
@@ -2368,7 +2373,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const nota = [t === 'restock' ? 'Volvió a tener stock' : 'Nuevo en Dropi', f ? fmtFechaHora(f) : '', it.motivo && !pend ? String(it.motivo) : '', pend ? 'pendiente de confirmar por foto' : '']
         .filter(Boolean).join(' · ');
       let card;
-      card = tarjeta(p, { nota, extra: t === 'restock' ? bloqueStock(p.id, true) : botonesMarca(it, 'nuevo', () => card) });
+      card = tarjeta(p, { nota, extra: t === 'restock' ? bloqueStock(p.id, true, p.costo) : botonesMarca(it, 'nuevo', () => card) });
       return card;
     }
     function cargar() {
@@ -2711,7 +2716,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           h('h3', { class: 'card-title', title: p.nombre || '' }, p.nombre || `Producto ${p.id}`),
           h('div', { class: 'precio' }, h('span', { class: 'costo' }, cop(p.costo)), n(p.sugerido) != null && h('span', { class: 'sug' }, 'Sug. ', cop(p.sugerido))),
           h('div', { class: 'muted', style: { fontSize: '12.5px' } }, `Stock ${num(p.stock)}`, n(p.mov7) != null ? ` · bajó ${num(p.mov7)} u. en 7 d` : '', n(p.dias_bajando_7) != null ? ` · ${num(p.dias_bajando_7)}/7 días` : ''),
-          conStock ? bloqueStock(p.id, true) : null,
+          conStock ? bloqueStock(p.id, true, p.costo) : null,
           it && it.nota ? h('div', { class: 'nota' }, String(it.nota)) : null,
           tiene ? h('dl', { class: 'cuatro' }, lineas.flatMap(([t, v]) => [h('dt', null, t), h('dd', null, v ? String(v) : '—')]))
             : h('p', { class: 'muted sin-an' }, 'Sin análisis todavía.'),
