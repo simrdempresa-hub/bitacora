@@ -1,20 +1,20 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es-CO">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bitácora · Catálogo Dropi</title>
-<meta name="description" content="Bitácora: catálogo propio de Dropi Colombia para encontrar productos viables.">
+<title>BitÃ¡cora Â· CatÃ¡logo Dropi</title>
+<meta name="description" content="BitÃ¡cora: catÃ¡logo propio de Dropi Colombia para encontrar productos viables.">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/png" href="assets/logo-mintaka.png">
-<link rel="stylesheet" href="assets/app.css?v=14">
+<link rel="stylesheet" href="assets/app.css?v=15">
 </head>
 <body>
 <header class="top">
   <div class="top-row">
-    <a class="brand" href="#inicio" aria-label="Bitácora, inicio">
+    <a class="brand" href="#inicio" aria-label="BitÃ¡cora, inicio">
       <img class="brand-logo" src="assets/logo-mintaka.png" alt="Mintaka Shop" width="32" height="32">
-      <span>Bitácora</span>
+      <span>BitÃ¡cora</span>
     </a>
     <nav class="tabs" role="tablist" aria-label="Secciones">
       <a role="tab" href="#inicio" data-tab="inicio">Inicio</a>
@@ -24,15 +24,15 @@
       <a role="tab" href="#testeados" data-tab="testeados">Testeados</a>
     </nav>
     <div class="top-actions">
-      <button type="button" class="btn btn-ghost btn-sm" id="btn-actualizar" title="Se actualiza solo: catálogo completo 1 vez al día y novedades cada 15 min mientras la USB esté conectada. Este botón fuerza una actualización completa ahora (≈40 min)." hidden>Actualizar catálogo</button>
-      <button type="button" class="btn btn-ghost btn-sm" id="btn-novedades" title="Revisa en Dropi solo los productos nuevos y te los muestra en la pestaña Novedades" hidden>Buscar novedades</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-actualizar" title="Se actualiza solo: catÃ¡logo completo 1 vez al dÃ­a y novedades cada 15 min mientras la USB estÃ© conectada. Este botÃ³n fuerza una actualizaciÃ³n completa ahora (â‰ˆ40 min)." hidden>Actualizar catÃ¡logo</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-novedades" title="Revisa en Dropi solo los productos nuevos y te los muestra en la pestaÃ±a Novedades" hidden>Buscar novedades</button>
       <button type="button" class="btn btn-ghost btn-sm" id="btn-pausar" hidden>Pausar</button>
-      <button type="button" class="btn btn-ghost btn-sm" id="btn-guia">¿Cómo se usa?</button>
-      <button type="button" class="usb" id="usb" data-estado="buscando" title="Estado de tu USB. Toca para ver cómo conectarla."><span class="dot"></span><span id="usb-txt">Buscando USB…</span></button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-guia">Â¿CÃ³mo se usa?</button>
+      <button type="button" class="usb" id="usb" data-estado="buscando" title="Estado de tu USB. Toca para ver cÃ³mo conectarla."><span class="dot"></span><span id="usb-txt">Buscando USBâ€¦</span></button>
     </div>
   </div>
   <div class="meta-row">
-    <span id="ultima">Última actualización: —</span>
+    <span id="ultima">Ãšltima actualizaciÃ³n: â€”</span>
     <span id="meta-extra"></span>
   </div>
   <div class="sync" id="sync" hidden>
@@ -41,31 +41,31 @@
     <div class="sync-txt sync-fotos" id="sync-fotos" hidden></div>
   </div>
   <div class="aviso" id="aviso-login" hidden>
-    <span>Conecta tu cuenta de Dropi para descargar el catálogo. Inicias sesión tú mismo en la página de Dropi; aquí no se guarda tu contraseña.</span>
-    <button type="button" class="btn btn-primary btn-sm" id="btn-login">Iniciar sesión en Dropi</button>
+    <span>Conecta tu cuenta de Dropi para descargar el catÃ¡logo. Inicias sesiÃ³n tÃº mismo en la pÃ¡gina de Dropi; aquÃ­ no se guarda tu contraseÃ±a.</span>
+    <button type="button" class="btn btn-primary btn-sm" id="btn-login">Iniciar sesiÃ³n en Dropi</button>
   </div>
 </header>
 
 <dialog id="guia" class="guia" aria-labelledby="guia-titulo">
   <div class="guia-in">
-    <div class="guia-top"><div class="guia-marca"><img src="assets/logo-mintaka.png" alt="Mintaka Shop" width="44" height="44"><h2 id="guia-titulo">Cómo se usa la bitácora</h2></div><button type="button" class="btn btn-ghost btn-sm" id="guia-cerrar">Cerrar</button></div>
-    <div class="guia-luz"><span class="usb" data-estado="ok"><span class="dot"></span>USB conectada</span> = la bitácora está leyendo tu catálogo. <span class="usb" data-estado="ocupada"><span class="dot"></span>USB ocupada</span> = el motor está guardando o actualizando y responde lento: no la desconectes, espera. <span class="usb" data-estado="off"><span class="dot"></span>USB desconectada</span> = conecta la USB y abre <b>Iniciar.bat</b>.</div>
-    <h3>Cada día</h3>
+    <div class="guia-top"><div class="guia-marca"><img src="assets/logo-mintaka.png" alt="Mintaka Shop" width="44" height="44"><h2 id="guia-titulo">CÃ³mo se usa la bitÃ¡cora</h2></div><button type="button" class="btn btn-ghost btn-sm" id="guia-cerrar">Cerrar</button></div>
+    <div class="guia-luz"><span class="usb" data-estado="ok"><span class="dot"></span>USB conectada</span> = la bitÃ¡cora estÃ¡ leyendo tu catÃ¡logo. <span class="usb" data-estado="ocupada"><span class="dot"></span>USB ocupada</span> = el motor estÃ¡ guardando o actualizando y responde lento: no la desconectes, espera. <span class="usb" data-estado="off"><span class="dot"></span>USB desconectada</span> = conecta la USB y abre <b>Iniciar.bat</b>.</div>
+    <h3>Cada dÃ­a</h3>
     <ol>
-      <li><b>Conecta la USB</b> BITACORA y haz doble clic en <b>Iniciar.bat</b>. Se abre esta página con tus productos.</li>
-      <li>El catálogo <b>se actualiza solo</b>: completo 1 vez al día y novedades cada 15 min mientras la USB esté conectada. <b>“Actualizar catálogo”</b> fuerza una actualización completa ahora (≈40 min, ves la barra de avance). Mientras tanto puedes buscar con la data anterior.</li>
-      <li>En <b>Inicio</b> ves los viables por <b>movimiento de stock</b> y por <b>biblioteca de anuncios</b>. El botón <b>“Análisis de mercado”</b> pone a Claude a revisar la biblioteca de anuncios y tu catálogo (tarda de 5 a 15 min) y deja ahí los productos con su análisis.</li>
+      <li><b>Conecta la USB</b> BITACORA y haz doble clic en <b>Iniciar.bat</b>. Se abre esta pÃ¡gina con tus productos.</li>
+      <li>El catÃ¡logo <b>se actualiza solo</b>: completo 1 vez al dÃ­a y novedades cada 15 min mientras la USB estÃ© conectada. <b>â€œActualizar catÃ¡logoâ€</b> fuerza una actualizaciÃ³n completa ahora (â‰ˆ40 min, ves la barra de avance). Mientras tanto puedes buscar con la data anterior.</li>
+      <li>En <b>Inicio</b> ves los viables por <b>movimiento de stock</b> y por <b>biblioteca de anuncios</b>. El botÃ³n <b>â€œAnÃ¡lisis de mercadoâ€</b> pone a Claude a revisar la biblioteca de anuncios y tu catÃ¡logo (tarda de 5 a 15 min) y deja ahÃ­ los productos con su anÃ¡lisis.</li>
       <li>En <b>Novedades</b> ves los productos <b>nuevos de verdad</b> en Dropi (no fichas resubidas ni el mismo producto con otro proveedor) y los que <b>volvieron a tener stock</b>.</li>
-      <li>En el <b>Buscador</b> busca por nombre (aunque esté mal escrito), por ID o <b>por foto</b> (sube, arrastra o pega una imagen con Ctrl+V). Tus filtros quedan guardados; “Restablecer” los devuelve a los de la mentoría.</li>
-      <li>En cada producto toca <b>Análisis</b>: llenas la hoja de Leo (o la llena <b>Analizar con Claude</b>), generas los <b>5 ángulos de venta</b> (⟳ cambia uno solo) y abres la <b>calculadora</b> (botón naranja abajo a la derecha).</li>
-      <li>Si el producto pasa, toca <b>TESTEO</b>. En <b>Testeados</b> ves lo que de verdad testeaste con tus campañas de Meta Ads: <b>Vendió</b> (compras), <b>Pagos iniciados</b> y gasto; “Actualizar métricas de Meta Ads” las trae de nuevo. En <b>Analizados</b> están los productos que analizaste tú.</li>
+      <li>En el <b>Buscador</b> busca por nombre (aunque estÃ© mal escrito), por ID o <b>por foto</b> (sube, arrastra o pega una imagen con Ctrl+V). Tus filtros quedan guardados; â€œRestablecerâ€ los devuelve a los de la mentorÃ­a.</li>
+      <li>En cada producto toca <b>AnÃ¡lisis</b>: llenas la hoja de Leo (o la llena <b>Analizar con Claude</b>), generas los <b>5 Ã¡ngulos de venta</b> (âŸ³ cambia uno solo) y abres la <b>calculadora</b> (botÃ³n naranja abajo a la derecha).</li>
+      <li>Si el producto pasa, toca <b>TESTEO</b>. En <b>Testeados</b> ves lo que de verdad testeaste con tus campaÃ±as de Meta Ads: <b>VendiÃ³</b> (compras), <b>Pagos iniciados</b> y gasto; â€œActualizar mÃ©tricas de Meta Adsâ€ las trae de nuevo. En <b>Analizados</b> estÃ¡n los productos que analizaste tÃº.</li>
     </ol>
     <h3>Para tener en cuenta</h3>
     <ul>
-      <li>Conecta la USB <b>todos los días</b>: el movimiento de stock y las novedades se miden comparando cada día.</li>
-      <li>Para usar Claude (ángulos, análisis, mercado, métricas) la app de Claude debe estar instalada en este PC y con tu sesión iniciada.</li>
-      <li>No desconectes la USB mientras ves la barra de descarga; si pasa, continúa donde quedó.</li>
-      <li>Tu PC no guarda nada: todo vive en la USB y esta página en internet.</li>
+      <li>Conecta la USB <b>todos los dÃ­as</b>: el movimiento de stock y las novedades se miden comparando cada dÃ­a.</li>
+      <li>Para usar Claude (Ã¡ngulos, anÃ¡lisis, mercado, mÃ©tricas) la app de Claude debe estar instalada en este PC y con tu sesiÃ³n iniciada.</li>
+      <li>No desconectes la USB mientras ves la barra de descarga; si pasa, continÃºa donde quedÃ³.</li>
+      <li>Tu PC no guarda nada: todo vive en la USB y esta pÃ¡gina en internet.</li>
     </ul>
   </div>
 </dialog>
@@ -82,20 +82,20 @@
         <rect x="40" y="64" width="28" height="6" rx="3" fill="#93c5fd"/>
         <circle cx="60" cy="94" r="7" fill="#fff" class="pulse"/>
       </svg>
-      <div class="usb-rojo"><span class="dot"></span>USB desconectada: conéctala y abre Iniciar.bat</div>
+      <div class="usb-rojo"><span class="dot"></span>USB desconectada: conÃ©ctala y abre Iniciar.bat</div>
       <h1>Conecta tu USB y abre <code>Iniciar.bat</code></h1>
-      <p class="muted">Esta página está en internet; tu catálogo vive en tu USB.</p>
+      <p class="muted">Esta pÃ¡gina estÃ¡ en internet; tu catÃ¡logo vive en tu USB.</p>
       <ol class="pasos">
         <li>Conecta la USB <strong>BITACORA</strong> al computador.</li>
-        <li>Ábrela y haz doble clic en <strong>Iniciar.bat</strong>: la bitácora se abre sola con tus productos.</li>
-        <li>Si ya lo hiciste, pulsa el botón:</li>
+        <li>Ãbrela y haz doble clic en <strong>Iniciar.bat</strong>: la bitÃ¡cora se abre sola con tus productos.</li>
+        <li>Si ya lo hiciste, pulsa el botÃ³n:</li>
       </ol>
-      <p><a class="btn primario" id="abrir-usb" href="http://127.0.0.1:8765/" style="display:inline-block;padding:12px 22px;border-radius:10px;background:#2563eb;color:#fff;font-weight:600;text-decoration:none">Abrir mi bitácora con la USB</a></p>
+      <p><a class="btn primario" id="abrir-usb" href="http://127.0.0.1:8765/" style="display:inline-block;padding:12px 22px;border-radius:10px;background:#2563eb;color:#fff;font-weight:600;text-decoration:none">Abrir mi bitÃ¡cora con la USB</a></p>
       <p class="reintento" id="reintento"></p>
       <details class="ayuda">
-        <summary>¿El botón no abre nada?</summary>
+        <summary>Â¿El botÃ³n no abre nada?</summary>
         <ul>
-          <li>Revisa que la USB esté conectada y vuelve a abrir <strong>Iniciar.bat</strong>. Espera unos segundos y pulsa el botón otra vez.</li>
+          <li>Revisa que la USB estÃ© conectada y vuelve a abrir <strong>Iniciar.bat</strong>. Espera unos segundos y pulsa el botÃ³n otra vez.</li>
         </ul>
       </details>
     </div>
@@ -110,14 +110,14 @@
 
 <dialog class="ficha" id="ficha" aria-label="Ficha del producto">
   <div class="ficha-wrap">
-    <button type="button" class="ficha-cerrar" id="ficha-cerrar" aria-label="Cerrar">×</button>
+    <button type="button" class="ficha-cerrar" id="ficha-cerrar" aria-label="Cerrar">Ã—</button>
     <div id="ficha-body"></div>
   </div>
 </dialog>
 
-<dialog class="ficha analisis" id="analisis" aria-label="Análisis del producto">
+<dialog class="ficha analisis" id="analisis" aria-label="AnÃ¡lisis del producto">
   <div class="ficha-wrap">
-    <button type="button" class="ficha-cerrar" id="analisis-cerrar" aria-label="Cerrar">×</button>
+    <button type="button" class="ficha-cerrar" id="analisis-cerrar" aria-label="Cerrar">Ã—</button>
     <div id="analisis-body"></div>
   </div>
 </dialog>
@@ -128,6 +128,6 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="drop-overlay" id="drop-overlay" hidden><div>Suelta la foto para buscar productos parecidos</div></div>
 
-<script src="assets/app.js?v=14"></script>
+<script src="assets/app.js?v=15"></script>
 </body>
 </html>
