@@ -2295,8 +2295,11 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     let cont, cargarRes, chips, expl, revCont;
     // ---- v14: marcar a mano "Sí es nuevo" / "No es nuevo" y sección "Por revisar" ----
     const prodDe = (it) => { const p = it && it.producto && typeof it.producto === 'object' ? { ...it.producto } : { ...(it || {}) }; if (p.id == null && it && it.producto_id != null) p.id = it.producto_id; return p; };
-    async function enviarMarca(id, esNuevo) {
-      try { await api('POST', `/api/novedades/${encodeURIComponent(id)}/marca`, { body: { es_nuevo: esNuevo } }); return true; }
+    // tipo: 'nuevo' | 'repetido' | 'variante'; conId = la ficha con la que se junta (el "montón")
+    async function enviarMarca(id, tipoM, conId) {
+      const body = { es_nuevo: tipoM !== 'repetido', tipo: tipoM };
+      if (conId != null) body.con_id = conId;
+      try { await api('POST', `/api/novedades/${encodeURIComponent(id)}/marca`, { body }); return true; }
       catch (e) { aviso(noExiste(e) ? 'Marcar novedades: aún no disponible en tu motor.' : errorTexto(e) || 'No se pudo guardar la marca.', 'error'); return false; }
     }
     const quitar = (el, luego) => { el.classList.add('saliendo'); setTimeout(() => { el.remove(); if (luego) luego(); }, 250); };
@@ -2304,32 +2307,38 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const b = cont && cont.querySelector('.res-head strong'); if (!b) return;
       const v = (n(String(b.textContent).replace(/\D/g, '')) || 0) + delta; b.textContent = num(Math.max(0, v));
     }
-    function confirmado() { return h('div', { class: 'marca-ok' }, '✓ Marcado como nuevo'); }
+    function confirmado(t) { return h('div', { class: 'marca-ok' }, t === 'variante' ? '✓ Marcado como variante' : '✓ Marcado como nuevo'); }
     // Botones de una tarjeta; donde = 'nuevo' | 'revisar'
     function botonesMarca(it, donde, getEl) {
       const p = prodDe(it);
-      if (it.marca_usuario === true || it.es_nuevo_usuario === true) return confirmado();
+      if (it.marca_usuario === true || it.es_nuevo_usuario === true) return confirmado(it.marca_tipo);
       const caja = h('div', { class: 'marca-btns' });
-      const accion = async (esNuevo, btn) => {
+      const par = it.parecido && typeof it.parecido === 'object' ? it.parecido : null;
+      const accion = async (tipoM, btn) => {
         caja.querySelectorAll('button').forEach((b) => { b.disabled = true; });
         btn.textContent = 'Guardando…';
-        const ok = await enviarMarca(p.id, esNuevo);
+        const ok = await enviarMarca(p.id, tipoM, par && par.id != null ? par.id : null);
         if (!ok) { vaciar(caja, ...botones()); return; }
         const el = getEl();
-        if (!esNuevo) {
-          aviso('Listo: no se mostrará como nuevo.', 'ok');
+        const copias = n(it.copias) ? ` (y sus ${num(it.copias)} copias)` : '';
+        if (tipoM === 'repetido') {
+          aviso(`Listo: no se mostrará como nuevo${copias}. Lo que se parezca a este montón tampoco.`, 'ok');
           if (donde === 'nuevo') { ajustarTotal(-1); quitar(el); } else quitar(el, revVacio);
         } else if (donde === 'revisar') {
-          aviso('Listo: pasó a «Nuevos en Dropi».', 'ok');
+          aviso(tipoM === 'variante' ? `Listo: pasó a «Nuevos en Dropi» como variante${copias}.` : `Listo: pasó a «Nuevos en Dropi»${copias}.`, 'ok');
           quitar(el, revVacio);
           const grid = cont.querySelector('.grid');
-          if (grid) { const c = tarjetaNovedad({ ...it, marca_usuario: true }); grid.prepend(c); ajustarTotal(1); c.classList.add('entrando'); }
+          const nuevoIt = { ...it, marca_usuario: true, marca_tipo: tipoM, variante_de: tipoM === 'variante' ? par : it.variante_de };
+          if (grid) { const c = tarjetaNovedad(nuevoIt); grid.prepend(c); ajustarTotal(1); c.classList.add('entrando'); }
           else cargar();
-        } else vaciar(caja, confirmado());
+        } else vaciar(caja, confirmado(tipoM));
       };
       const botones = () => [
-        h('button', { type: 'button', class: 'btn btn-xs btn-no-nuevo', onclick: (e) => { e.stopPropagation(); accion(false, e.currentTarget); } }, 'No es nuevo'),
-        h('button', { type: 'button', class: 'btn btn-xs btn-si-nuevo', onclick: (e) => { e.stopPropagation(); accion(true, e.currentTarget); } }, 'Sí es nuevo')];
+        h('button', { type: 'button', class: 'btn btn-xs btn-no-nuevo', title: 'Es la misma ficha de un producto que ya existía', onclick: (e) => { e.stopPropagation(); accion('repetido', e.currentTarget); } }, 'No es nuevo'),
+        donde === 'revisar' && par && par.id != null
+          ? h('button', { type: 'button', class: 'btn btn-xs btn-variante', title: 'El mismo producto en otro color, olor, sabor o talla', onclick: (e) => { e.stopPropagation(); accion('variante', e.currentTarget); } }, 'Variante')
+          : null,
+        h('button', { type: 'button', class: 'btn btn-xs btn-si-nuevo', onclick: (e) => { e.stopPropagation(); accion('nuevo', e.currentTarget); } }, 'Sí es nuevo')].filter(Boolean);
       caja.append(...botones());
       caja.addEventListener('click', (e) => e.stopPropagation());
       return caja;
@@ -2349,26 +2358,33 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       let fila;
       const abrirPar = par.id != null ? () => abrirAnalisis(par.id, { id: par.id, nombre: par.nombre, imagen_url: par.imagen_url }) : null;
       const f = it.fecha_detectado || it.detectado;
-      const card = tarjeta(p, { nota: ['Posible repetido', f ? fmtFechaHora(f) : ''].filter(Boolean).join(' · '), extra: botonesMarca(it, 'revisar', () => fila) });
-      fila = h('div', { class: 'rev-fila' }, card,
+      const notaCopias = n(it.copias) ? `${num(it.copias)} copias iguales más (tu marca vale para todas)` : '';
+      const card = tarjeta(p, { nota: ['Posible repetido', f ? fmtFechaHora(f) : '', notaCopias].filter(Boolean).join(' · '), extra: botonesMarca(it, 'revisar', () => fila) });
+      const provPar = par.proveedor_nombre || (par.proveedor_id != null ? `Proveedor ${par.proveedor_id}` : null);
+      // v15: una pareja por fila, con etiquetas; la ficha que ya existía va completa (precio, stock, proveedor)
+      fila = h('div', { class: 'rev-fila' },
+        h('div', { class: 'rev-lado' }, h('div', { class: 'rev-etq rev-etq-nuevo' }, 'Ficha nueva'), card),
         h('div', { class: 'rev-vs', 'aria-hidden': 'true' }, '≈'),
-        h('div', { class: 'rev-par', tabindex: abrirPar ? '0' : null, onclick: abrirPar, onkeydown: abrirPar ? (e) => { if (e.key === 'Enter') abrirPar(); } : null, title: abrirPar ? 'Ver el producto parecido' : null },
-          h('div', { class: 'rev-par-t' }, 'Se parece a este producto que ya existía'),
-          h('div', { class: 'rev-par-foto' }, imagen(par.imagen_url, par.nombre || '')),
-          h('div', { class: 'rev-par-n' }, par.nombre ? String(par.nombre) : par.id != null ? `Producto ${par.id}` : 'Sin dato'),
-          h('div', { class: 'muted' }, [par.id != null ? `ID ${par.id}` : null, fPar ? `desde ${fmtDia(fPar)}` : null].filter(Boolean).join(' · ')),
-          maxPct >= 0 ? h('div', { class: 'rev-pct' }, h('b', null, `${maxPct} %`), ' de parecido',
-            h('small', { class: 'muted' }, [pf != null ? ` · foto ${pf} %` : '', pn != null ? ` · nombre ${pn} %` : ''].join(''))) : null));
+        h('div', { class: 'rev-lado' }, h('div', { class: 'rev-etq rev-etq-viejo' }, 'Ya existía'),
+          h('div', { class: 'rev-par', tabindex: abrirPar ? '0' : null, onclick: abrirPar, onkeydown: abrirPar ? (e) => { if (e.key === 'Enter') abrirPar(); } : null, title: abrirPar ? 'Ver el producto parecido' : null },
+            h('div', { class: 'rev-par-foto' }, imagen(par.imagen_url, par.nombre || '')),
+            h('div', { class: 'rev-par-n' }, par.nombre ? String(par.nombre) : par.id != null ? `Producto ${par.id}` : 'Sin dato'),
+            par.costo != null ? h('div', { class: 'rev-par-precio' }, h('b', null, cop(par.costo)), par.sugerido ? ` · sug. ${cop(par.sugerido)}` : '', par.stock != null ? ` · stock ${num(par.stock)}` : '') : null,
+            h('div', { class: 'muted' }, [provPar, par.activo === false ? 'inactivo' : null].filter(Boolean).join(' · ')),
+            h('div', { class: 'muted' }, [par.id != null ? `ID ${par.id}` : null, fPar ? `desde ${fmtDia(fPar)}` : null].filter(Boolean).join(' · ')),
+            maxPct >= 0 ? h('div', { class: 'rev-pct' }, h('b', null, `${maxPct} %`), ' de parecido',
+              h('small', { class: 'muted' }, [pf != null ? ` · foto ${pf} %` : '', pn != null ? ` · nombre ${pn} %` : ''].join(''))) : null)));
       return fila;
     }
     function pintarRevisar(r) {
       if (!revCont) return;
       const lista = tipo === 'nuevo' && r && Array.isArray(r.por_revisar) ? r.por_revisar : null;
-      if (!lista || pagina > 0) { vaciar(revCont); return; }
-      if (!lista.length) { vaciar(revCont); return; }
-      vaciar(revCont,
+      const enRev = tipo === 'nuevo' && r && n(r.en_revision) ? h('p', { class: 'muted nov-enrev' }, `${num(r.en_revision)} productos recién aparecidos aún se están revisando; salen aquí cuando el motor confirme que no son repetidos.`) : null;
+      if (!lista || pagina > 0) { vaciar(revCont, ...(enRev && pagina === 0 ? [enRev] : [])); return; }
+      if (!lista.length) { vaciar(revCont, ...(enRev ? [enRev] : [])); return; }
+      vaciar(revCont, enRev,
         h('h2', { class: 'rev-tit' }, 'Por revisar (puede ser repetido) · ', h('span', { class: 'rev-n' }, num(lista.length))),
-        h('p', { class: 'muted nov-expl' }, 'El motor no está seguro: el nombre o la foto se parecen a un producto que ya existía. Compáralos y marca «Sí es nuevo» o «No es nuevo»; tu marca manda y el motor aprende.'),
+        h('p', { class: 'muted nov-expl' }, 'El motor no está seguro: el nombre o la foto se parecen a un producto que ya existía. Compáralos y marca: «No es nuevo» (es la misma ficha: se junta con la que ya existía y lo que se le parezca no vuelve a salir), «Variante» (el mismo producto en otro color, olor o sabor: sale en Nuevos con aviso) o «Sí es nuevo». Tu marca manda.'),
         h('div', { class: 'rev-lista' }, lista.map(filaRevisar)));
     }
     const TIPOS = [['nuevo', 'Nuevos en Dropi'], ['restock', 'Volvieron a tener stock']];
@@ -2401,10 +2417,17 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const t = it.tipo || tipo;
       const f = it.fecha_detectado || it.detectado;
       const pend = it.pendiente_foto || /pendiente/i.test(String(it.motivo || ''));
-      const nota = [t === 'restock' ? 'Volvió a tener stock' : 'Nuevo en Dropi', f ? fmtFechaHora(f) : '', it.motivo && !pend ? String(it.motivo) : '', pend ? 'pendiente de confirmar por foto' : '']
+      const vde = it.variante_de && typeof it.variante_de === 'object' ? it.variante_de : (it.variante_de != null ? { id: it.variante_de } : null);
+      const esVar = !!vde || it.marca_tipo === 'variante';
+      const nota = [t === 'restock' ? 'Volvió a tener stock' : esVar ? 'Variante nueva' : 'Nuevo en Dropi', f ? fmtFechaHora(f) : '',
+        it.motivo && !pend && !esVar ? String(it.motivo) : '', pend ? 'pendiente de confirmar por foto' : '',
+        n(it.copias) ? `+${num(it.copias)} copias iguales` : '']
         .filter(Boolean).join(' · ');
+      const avisoVar = esVar ? h('div', { class: 'aviso-variante' }, '⚠ Variante de ', h('b', null, vde && vde.nombre ? String(vde.nombre) : vde && vde.id != null ? `producto ${vde.id}` : 'un producto que ya existía'),
+        vde && vde.id != null ? h('span', { class: 'muted' }, ` · ID ${vde.id}`) : null) : null;
       let card;
-      card = tarjeta(p, { nota, extra: t === 'restock' ? bloqueStock(p.id, true, p.costo) : botonesMarca(it, 'nuevo', () => card) });
+      const btns = t === 'restock' ? bloqueStock(p.id, true, p.costo) : botonesMarca(it, 'nuevo', () => card);
+      card = tarjeta(p, { nota, extra: avisoVar ? h('div', null, avisoVar, btns) : btns });
       return card;
     }
     function cargar() {
@@ -2610,7 +2633,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         trabajando: 'Claude está revisando la biblioteca de anuncios y tu catálogo (tarda de 5 a 15 min; puedes seguir usando la bitácora)',
         alTerminar: () => {
           guardar('mercadoUltimo', new Date().toISOString());
-          aviso('Listo el análisis de mercado: los productos quedaron en «Viables por biblioteca de anuncios».', 'ok');
+          aviso('Listo el análisis de mercado: abajo quedaron las necesidades validadas con sus productos.', 'ok');
           if (S.tab === 'inicio') cargar(); else if (S.vistas.inicio) S.vistas.inicio.sucia = true;
         },
       });
@@ -2624,7 +2647,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       vaciar(bMerc, h('div', { class: 'mercado-caja' },
         h('div', { class: 'mercado-btns' }, ctl.btn),
         h('div', null,
-          h('p', { class: 'muted' }, 'Un clic: Claude revisa la biblioteca de anuncios de Colombia (un anuncio activo con 8+ días valida la necesidad) y busca en tu catálogo productos similares que nadie pauta, con stock ≥ 90 y ≤ 4 proveedores por foto. Los deja abajo con su análisis.'),
+          h('p', { class: 'muted' }, 'Un clic: Claude revisa la biblioteca de anuncios de Colombia. Cada anuncio activo con 8+ días prueba una necesidad: te dice quién compra, qué dolor resuelve y por qué se vende, y debajo pone productos de tu catálogo que cumplen esa misma necesidad y que nadie pauta (stock ≥ 90, ≤ 4 proveedores por foto).'),
           ultimoEl)),
         ctl.prog, planB);
       pintarUltimo();
@@ -2725,6 +2748,26 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     function pintarAn(a) {
       const items = itemsDe(a).slice(0, 5);
       diaAnuncios = a.dia || null; pintarUltimo();
+      const necs = Array.isArray(a.necesidades) ? a.necesidades.filter((x) => x && typeof x === 'object') : [];
+      if (necs.length) { // análisis de mercado por necesidad: el anuncio es la prueba; abajo, productos que cumplen esa necesidad
+        vaciar(bAn,
+          h('div', { class: 'inicio-head' }, h('h2', null, 'Necesidades validadas por la biblioteca de anuncios')),
+          h('p', { class: 'muted inicio-sub' }, `Análisis de mercado del ${fmtDia(a.dia)}. Cada anuncio activo con 8+ días prueba una necesidad; debajo, productos de tu catálogo que cumplen esa misma necesidad y que nadie pauta.`),
+          necs.map((nc, i) => {
+            const cands = Array.isArray(nc.candidatos) ? nc.candidatos : [];
+            const dato = (t, v) => (v ? h('p', { class: 'nec-dato' }, h('b', null, t + ': '), String(v)) : null);
+            return h('div', { class: 'necesidad' },
+              h('h3', null, `${i + 1}. ${nc.necesidad || 'Necesidad'}`),
+              h('div', { class: 'nec-prueba' },
+                dato('Quién compra', nc.quien_compra), dato('Qué dolor resuelve', nc.dolor), dato('Por qué se vende', nc.por_que_se_vende),
+                h('p', { class: 'nec-dato muted' }, 'Prueba: ', nc.producto_anuncio ? `${nc.producto_anuncio} · ` : '', nc.anunciante ? `${nc.anunciante}` : 'anuncio',
+                  nc.anuncio_desde ? `, activo desde ${fmtDia(nc.anuncio_desde)}` : '', ' · ',
+                  urlSegura(nc.anuncio_url) ? h('a', { href: urlSegura(nc.anuncio_url), target: '_blank', rel: 'noopener' }, 'ver anuncio') : 'sin enlace')),
+              cands.length ? h('div', { class: 'grid grid-5' }, cands.map((it, j) => tarjetaInicio({ ...it, nota: it.por_que_cumple ? `Por qué cumple: ${it.por_que_cumple}` : it.nota }, j + 1, false)))
+                : h('p', { class: 'muted' }, 'Ningún producto del catálogo pasó los filtros para esta necesidad.'));
+          }));
+        return;
+      }
       vaciar(bAn,
         h('div', { class: 'inicio-head' }, h('h2', null, 'Viables por biblioteca de anuncios')),
         h('p', { class: 'muted inicio-sub' }, a.dia ? `Análisis de anuncios del ${fmtDia(a.dia)}.` : 'Productos del catálogo parecidos a los que ya se venden (anuncios con 8+ días) y que nadie pauta. Salen del análisis de mercado que pegas arriba.'),
