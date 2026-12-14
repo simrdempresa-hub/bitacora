@@ -2256,7 +2256,85 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   // ================= Vista: Novedades =================
   const Novedades = (() => {
     let tipo = leer('nov.tipo', 'nuevo'); let dias = n(leer('nov.dias', 7)) || 7; let pagina = 0;
-    let cont, cargarRes, chips, expl;
+    let cont, cargarRes, chips, expl, revCont;
+    // ---- v14: marcar a mano "Sí es nuevo" / "No es nuevo" y sección "Por revisar" ----
+    const prodDe = (it) => { const p = it && it.producto && typeof it.producto === 'object' ? { ...it.producto } : { ...(it || {}) }; if (p.id == null && it && it.producto_id != null) p.id = it.producto_id; return p; };
+    async function enviarMarca(id, esNuevo) {
+      try { await api('POST', `/api/novedades/${encodeURIComponent(id)}/marca`, { body: { es_nuevo: esNuevo } }); return true; }
+      catch (e) { aviso(noExiste(e) ? 'Marcar novedades: aún no disponible en tu motor.' : errorTexto(e) || 'No se pudo guardar la marca.', 'error'); return false; }
+    }
+    const quitar = (el, luego) => { el.classList.add('saliendo'); setTimeout(() => { el.remove(); if (luego) luego(); }, 250); };
+    function ajustarTotal(delta) {
+      const b = cont && cont.querySelector('.res-head strong'); if (!b) return;
+      const v = (n(String(b.textContent).replace(/\D/g, '')) || 0) + delta; b.textContent = num(Math.max(0, v));
+    }
+    function confirmado() { return h('div', { class: 'marca-ok' }, '✓ Marcado como nuevo'); }
+    // Botones de una tarjeta; donde = 'nuevo' | 'revisar'
+    function botonesMarca(it, donde, getEl) {
+      const p = prodDe(it);
+      if (it.marca_usuario === true || it.es_nuevo_usuario === true) return confirmado();
+      const caja = h('div', { class: 'marca-btns' });
+      const accion = async (esNuevo, btn) => {
+        caja.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        btn.textContent = 'Guardando…';
+        const ok = await enviarMarca(p.id, esNuevo);
+        if (!ok) { vaciar(caja, ...botones()); return; }
+        const el = getEl();
+        if (!esNuevo) {
+          aviso('Listo: no se mostrará como nuevo.', 'ok');
+          if (donde === 'nuevo') { ajustarTotal(-1); quitar(el); } else quitar(el, revVacio);
+        } else if (donde === 'revisar') {
+          aviso('Listo: pasó a «Nuevos en Dropi».', 'ok');
+          quitar(el, revVacio);
+          const grid = cont.querySelector('.grid');
+          if (grid) { const c = tarjetaNovedad({ ...it, marca_usuario: true }); grid.prepend(c); ajustarTotal(1); c.classList.add('entrando'); }
+          else cargar();
+        } else vaciar(caja, confirmado());
+      };
+      const botones = () => [
+        h('button', { type: 'button', class: 'btn btn-xs btn-no-nuevo', onclick: (e) => { e.stopPropagation(); accion(false, e.currentTarget); } }, 'No es nuevo'),
+        h('button', { type: 'button', class: 'btn btn-xs btn-si-nuevo', onclick: (e) => { e.stopPropagation(); accion(true, e.currentTarget); } }, 'Sí es nuevo')];
+      caja.append(...botones());
+      caja.addEventListener('click', (e) => e.stopPropagation());
+      return caja;
+    }
+    function revVacio() {
+      const lista = revCont.querySelector('.rev-lista');
+      if (lista && !lista.children.length) vaciar(revCont, h('h2', { class: 'rev-tit' }, 'Por revisar (puede ser repetido)'), h('p', { class: 'muted' }, 'Ya revisaste todos. ¡Gracias! El motor aprende de tus marcas.'));
+      const cta = revCont.querySelector('.rev-n'); if (cta && lista) cta.textContent = num(lista.children.length);
+    }
+    function filaRevisar(it) {
+      const p = prodDe(it);
+      const par = it.parecido && typeof it.parecido === 'object' ? it.parecido : {};
+      const pct = (v) => { const x = n(v); return x == null ? null : Math.round(x <= 1 ? x * 100 : x); };
+      const pf = pct(par.similitud_foto), pn = pct(par.similitud_nombre);
+      const maxPct = Math.max(pf ?? -1, pn ?? -1);
+      const fPar = par.primera_vez || par.fecha || par.fecha_alta || par.creado;
+      let fila;
+      const abrirPar = par.id != null ? () => abrirAnalisis(par.id, { id: par.id, nombre: par.nombre, imagen_url: par.imagen_url }) : null;
+      const f = it.fecha_detectado || it.detectado;
+      const card = tarjeta(p, { nota: ['Posible repetido', f ? fmtFechaHora(f) : ''].filter(Boolean).join(' · '), extra: botonesMarca(it, 'revisar', () => fila) });
+      fila = h('div', { class: 'rev-fila' }, card,
+        h('div', { class: 'rev-vs', 'aria-hidden': 'true' }, '≈'),
+        h('div', { class: 'rev-par', tabindex: abrirPar ? '0' : null, onclick: abrirPar, onkeydown: abrirPar ? (e) => { if (e.key === 'Enter') abrirPar(); } : null, title: abrirPar ? 'Ver el producto parecido' : null },
+          h('div', { class: 'rev-par-t' }, 'Se parece a este producto que ya existía'),
+          h('div', { class: 'rev-par-foto' }, imagen(par.imagen_url, par.nombre || '')),
+          h('div', { class: 'rev-par-n' }, par.nombre ? String(par.nombre) : par.id != null ? `Producto ${par.id}` : 'Sin dato'),
+          h('div', { class: 'muted' }, [par.id != null ? `ID ${par.id}` : null, fPar ? `desde ${fmtDia(fPar)}` : null].filter(Boolean).join(' · ')),
+          maxPct >= 0 ? h('div', { class: 'rev-pct' }, h('b', null, `${maxPct} %`), ' de parecido',
+            h('small', { class: 'muted' }, [pf != null ? ` · foto ${pf} %` : '', pn != null ? ` · nombre ${pn} %` : ''].join(''))) : null));
+      return fila;
+    }
+    function pintarRevisar(r) {
+      if (!revCont) return;
+      const lista = tipo === 'nuevo' && r && Array.isArray(r.por_revisar) ? r.por_revisar : null;
+      if (!lista || pagina > 0) { vaciar(revCont); return; }
+      if (!lista.length) { vaciar(revCont); return; }
+      vaciar(revCont,
+        h('h2', { class: 'rev-tit' }, 'Por revisar (puede ser repetido) · ', h('span', { class: 'rev-n' }, num(lista.length))),
+        h('p', { class: 'muted nov-expl' }, 'El motor no está seguro: el nombre o la foto se parecen a un producto que ya existía. Compáralos y marca «Sí es nuevo» o «No es nuevo»; tu marca manda y el motor aprende.'),
+        h('div', { class: 'rev-lista' }, lista.map(filaRevisar)));
+    }
     const TIPOS = [['nuevo', 'Nuevos en Dropi'], ['restock', 'Volvieron a tener stock']];
     const EXPLICA = {
       nuevo: 'Productos que de verdad no existían en Dropi: ni la misma foto ni un nombre casi igual en otro proveedor. Las fichas resubidas y el mismo producto con otro proveedor no cuentan.',
@@ -2272,12 +2350,12 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const selDias = selectDe([['1', 'Último día'], ['3', 'Últimos 3 días'], ['7', 'Últimos 7 días'], ['30', 'Últimos 30 días']], String(dias),
         { 'aria-label': 'Periodo', onchange: (e) => { dias = Number(e.target.value); guardar('nov.dias', dias); pagina = 0; cargar(); } });
       expl = h('p', { class: 'muted nov-expl' });
-      cont = h('div');
+      cont = h('div'); revCont = h('section', { class: 'nov-revisar' });
       root.append(
         h('div', { class: 'view-head' },
           h('div', null, h('h1', null, 'Novedades'), h('p', null, 'Se revisan solas cada 15 min mientras la USB está conectada. Con los filtros de la mentoría: stock ≥ 90, sin Sex Shop, ≤ 4 proveedores por foto.')),
           h('button', { type: 'button', class: 'btn btn-sm', title: 'Revisa en Dropi solo lo nuevo ahora mismo', onclick: buscarNovedades }, 'Buscar novedades ahora')),
-        h('div', { class: 'nov-barra' }, chips, selDias), expl, cont);
+        h('div', { class: 'nov-barra' }, chips, selDias), expl, revCont, cont);
       marcar();
       cargarRes = crearResultados(cont);
     }
@@ -2289,15 +2367,17 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const pend = it.pendiente_foto || /pendiente/i.test(String(it.motivo || ''));
       const nota = [t === 'restock' ? 'Volvió a tener stock' : 'Nuevo en Dropi', f ? fmtFechaHora(f) : '', it.motivo && !pend ? String(it.motivo) : '', pend ? 'pendiente de confirmar por foto' : '']
         .filter(Boolean).join(' · ');
-      return tarjeta(p, { nota, extra: t === 'restock' ? bloqueStock(p.id, true) : null });
+      let card;
+      card = tarjeta(p, { nota, extra: t === 'restock' ? bloqueStock(p.id, true) : botonesMarca(it, 'nuevo', () => card) });
+      return card;
     }
     function cargar() {
       if (!cont) return;
       return cargarRes({
         titulo: tipo === 'nuevo' ? 'productos nuevos en Dropi' : 'productos que volvieron a tener stock', pagina,
         consulta: async (signal) => {
-          try { return await api('GET', '/api/novedades', { query: { tipo, dias, pagina, por: POR_PAGINA }, signal }); }
-          catch (e) { if (noExiste(e)) throw new ApiError('Aún no disponible: tu motor todavía no tiene esta sección de novedades.', 404); throw e; }
+          try { const r = await api('GET', '/api/novedades', { query: { tipo, dias, pagina, por: POR_PAGINA }, signal }); pintarRevisar(r); return r; }
+          catch (e) { if (revCont) vaciar(revCont); if (noExiste(e)) throw new ApiError('Aún no disponible: tu motor todavía no tiene esta sección de novedades.', 404); throw e; }
         },
         ir: (i) => { pagina = i; cargar(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
         tarjetaDe: tarjetaNovedad,

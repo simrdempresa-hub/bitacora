@@ -197,6 +197,7 @@
     if (!ELEG.some((e) => e.estado === 'testeo')) ELEG.push({ dia: diaStr(haceDias(2)), producto_id: top[0].id, estado: 'testeo', notas: '', analisis: null });
   }
   let DEST = null;
+  const MARCAS = {}; // v14: marcas "Sí/No es nuevo" (se pierden al recargar)
   const LST = 'bitacora.demo.trabajos';
   const TRABAJOS = (() => { try { return JSON.parse(sessionStorage.getItem(LST)) || {}; } catch { return {}; } })();
   let NTRAB = Object.keys(TRABAJOS).length; let METRICAS = null;
@@ -390,10 +391,25 @@
       if (!viejo && ruta === '/api/novedades') {
         const ok = (p) => p.stock >= 90 && p.proveedores_foto <= 4 && !p.categorias.some((c) => norm(c) === norm('Sex Shop'));
         const tipo = q.tipo || 'nuevo';
-        const r = PRODS.filter((p) => ok(p) && (tipo === 'restock' ? p.id % 5 === 0 && !p.es_nuevo : p.es_nuevo));
+        // v14: dudosos (por revisar) = productos viejos con id terminado en 3/7; las marcas del usuario mandan
+        const dud = (p) => !p.es_nuevo && (p.id % 10 === 3 || p.id % 10 === 7) && ok(p);
+        let r = PRODS.filter((p) => ok(p) && (tipo === 'restock' ? p.id % 5 === 0 && !p.es_nuevo : p.es_nuevo));
+        if (tipo === 'nuevo') r = [...PRODS.filter((p) => dud(p) && MARCAS[p.id] === true), ...r.filter((p) => MARCAS[p.id] !== false)];
         const por = Number(q.por || 50), pg = Number(q.pagina || 0);
-        return { total: r.length, items: r.slice(pg * por, pg * por + por).map((p, i) => ({ producto: resumen(p), tipo, fecha_detectado: haceDias(0.1 + i * 0.3).toISOString(),
+        const res = { total: r.length, items: r.slice(pg * por, pg * por + por).map((p, i) => ({ producto: resumen(p), tipo, fecha_detectado: haceDias(0.1 + i * 0.3).toISOString(),
+          marca_usuario: MARCAS[p.id] ?? null,
           motivo: tipo === 'restock' ? 'Tenía stock 0 hace 3 días' : (i === 1 ? 'pendiente de confirmar por foto' : 'Foto y nombre nunca vistos') })) };
+        if (tipo === 'nuevo') {
+          res.por_revisar = PRODS.filter((p) => dud(p) && MARCAS[p.id] == null).slice(0, 4).map((p, i) => {
+            const par = PRODS.find((x) => x.grupo === p.grupo && x.id !== p.id) || PRODS[(PRODS.indexOf(p) + 3) % PRODS.length];
+            return { producto: resumen(p), tipo: 'nuevo', fecha_detectado: haceDias(0.2 + i * 0.4).toISOString(), motivo: 'dudoso',
+              parecido: { id: par.id, nombre: par.nombre, imagen_url: par.imagen_url, primera_vez: par.primera_vez, similitud_foto: 0.84 - i * 0.02, similitud_nombre: 82 + i } };
+          });
+        }
+        return res;
+      }
+      if (!viejo && (m = ruta.match(/^\/api\/novedades\/(\d+)\/marca$/)) && metodo === 'POST') {
+        MARCAS[Number(m[1])] = !!(body && body.es_nuevo); return { ok: true };
       }
       throw err(404, 'Ruta no encontrada en el demo: ' + ruta);
     },
