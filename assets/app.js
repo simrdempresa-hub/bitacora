@@ -2930,6 +2930,9 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           m.necesidad ? h('p', { class: 'frase' }, String(m.necesidad)) : null,
           h('p', null, h('b', null, 'A quién: '), String(m.quien_compra || '—'), ' · ', h('b', null, 'Dolor o deseo: '), String(m.dolor || '—')),
           m.por_que_se_vende ? h('p', null, h('b', null, 'Cómo lo vende: '), String(m.por_que_se_vende)) : null,
+          Array.isArray(m.buscado_con) && m.buscado_con.length ? h('p', { class: 'muted' }, h('b', null, 'Buscado en nuestro catálogo con: '),
+            m.buscado_con.join(' · ') + (m.por_foto ? ' + foto del anuncio' : '') +
+            (m.encontrados_catalogo != null ? ` (${m.encontrados_catalogo} encontrados, ${cands.length} cumplen)` : '')) : null,
           cands.length ? h('div', { class: 'tienda-mercado' }, cands.map((c) => h('div', { class: 'tienda-mcand' },
             h('div', { class: 'l-foto' }, imagen(c.imagen_url, c.nombre || '')),
             h('div', null, h('div', null, h('b', null, String(c.nombre || '')), ` · ID ${c.producto_id}`),
@@ -2941,7 +2944,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
             h('ul', null, m.rechazados.map((r) => h('li', null, `${r.nombre || r.producto_id}: ${r.motivo}`)))) : null);
       }
       if (dia) botonTrabajo('tiendas_mercado', '/api/ia/tiendas/mercado', { dia, i }, m ? 'Volver a hacer el análisis de mercado' : 'Usar como análisis de mercado',
-        'Claude lee el copy y los ganchos, y busca todos los productos que suplen esa necesidad', caja);
+        'Claude lee el copy y los ganchos guardados; los productos se buscan en nuestro catálogo', caja);
       return caja;
     }
     function ficha(x, dia, i) {
