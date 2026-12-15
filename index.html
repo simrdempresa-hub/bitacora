@@ -7,7 +7,7 @@
 <meta name="description" content="Bitácora: catálogo propio de Dropi Colombia para encontrar productos viables.">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/png" href="assets/logo-mintaka.png">
-<link rel="stylesheet" href="assets/app.css?v=18">
+<link rel="stylesheet" href="assets/app.css?v=19">
 </head>
 <body>
 <header class="top">
@@ -117,6 +117,13 @@
   </div>
 </dialog>
 
+<dialog class="ficha tienda-modal" id="tienda-modal" aria-label="Producto de la tienda">
+  <div class="ficha-wrap">
+    <button type="button" class="ficha-cerrar" id="tienda-modal-cerrar" aria-label="Cerrar">×</button>
+    <div id="tienda-modal-body"></div>
+  </div>
+</dialog>
+
 <dialog class="ficha analisis" id="analisis" aria-label="Análisis del producto">
   <div class="ficha-wrap">
     <button type="button" class="ficha-cerrar" id="analisis-cerrar" aria-label="Cerrar">×</button>
@@ -130,6 +137,6 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="drop-overlay" id="drop-overlay" hidden><div>Suelta la foto para buscar productos parecidos</div></div>
 
-<script src="assets/app.js?v=18"></script>
+<script src="assets/app.js?v=19"></script>
 </body>
 </html>
