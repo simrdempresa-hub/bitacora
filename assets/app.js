@@ -2808,6 +2808,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   // Método: .claude/skills/cazar-productos/tests-de-tiendas.md (sesión tiendas-seguimiento, 14-15 dic 2026).
   const Tiendas = (() => {
     let cont = null; let ctl = null; let ctrl = null; let elegido = 0; let filtro = leer('tiendas.filtro', 'todos'); let ultimo = null;
+    const ABIERTOS = new Set(); // desplegables de producto abiertos (siguen abiertos al recargar tras un trabajo)
     const RAZON_CORTA = { 'puente desde su producto validado': 'Puente desde su ganador', 'temporada o fecha': 'Temporada', 'video viral': 'Video viral', 'necesidad nueva': 'Necesidad nueva', 'nicho de la tienda': 'Su nicho', otro: 'Otro' };
     const CONF = { alta: 'seguro', media: 'probable', baja: 'dudoso' };
     const recargar = () => { if (S.tab === 'tiendas') cargar(); else if (S.vistas.tiendas) S.vistas.tiendas.sucia = true; };
@@ -2885,9 +2886,14 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       // solo la foto del anuncio o la del producto EXACTO: una «parecida» puede ser otro producto
       return x.imagen_url || (ex.producto_id ? ex.imagen_url : null) || null;
     }
-    function bloqueExacto(x) {
+    function bloqueExacto(x, dia, i) {
       const ex = x.exacto; const fp = Array.isArray(x.fotos_parecidas) ? x.fotos_parecidas : [];
       if (!ex && !fp.length) return null;
+      // tienda nacional sin producto exacto: lo que vende SÍ está en el catálogo → buscarlo otra vez con más fotos
+      const otraVez = !x.extranjera && !(ex && ex.producto_id) && dia
+        ? botonTrabajo('tiendas_identificar', '/api/ia/tiendas/identificar', { dia, i }, 'Buscarlo otra vez en el catálogo',
+          'Más fotos del catálogo con los nombres sugeridos; Claude compara de nuevo (todos los nacionales que faltan)', h('div', { class: 'tienda-otra' }))
+        : null;
       const cab = ex && ex.producto_id
         ? h('div', { class: 'tienda-exacto' }, h('div', { class: 'l-foto' }, imagen(ex.imagen_url, ex.nombre || '')),
           h('div', null, h('div', null, h('b', null, 'Es este producto: '), String(ex.nombre || ''), ` · ID ${ex.producto_id}`, ex.confianza ? h('span', { class: 'muted' }, ` (${CONF[ex.confianza] || ex.confianza})`) : null),
@@ -2898,7 +2904,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         : h('div', { class: 'tienda-exacto' }, h('div', null, h('b', null, 'No está en Dropi'), ex && ex.nombre_real ? ` · se llama: ${ex.nombre_real}` : '',
           ex && Array.isArray(ex.que_buscar) && ex.que_buscar.length ? h('div', { class: 'muted' }, 'Buscar como: ', ex.que_buscar.join(' · ')) : null,
           ex && ex.diferencias ? h('div', { class: 'muted' }, String(ex.diferencias)) : null));
-      return h('div', { class: 'tienda-bloque' }, h('h4', null, 'Producto exacto (por imagen)'), cab,
+      return h('div', { class: 'tienda-bloque' }, h('h4', null, 'Producto exacto (por imagen)'), cab, otraVez,
         fp.length ? h('details', null, h('summary', null, `Fotos del catálogo que se compararon (${fp.length})`),
           h('div', { class: 'tienda-fotos' }, fp.map((c) => h('figure', { title: c.nombre }, imagen(c.imagen_url, c.nombre || ''),
             h('figcaption', null, `${c.producto_id}${c.similitud != null ? ` · ${Math.round(c.similitud * 100)} %` : ''}`))))) : null);
@@ -2926,7 +2932,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const m = x.mercado; const caja = h('div', { class: 'tienda-bloque' });
       if (m) {
         const cands = Array.isArray(m.candidatos) ? m.candidatos : [];
-        caja.append(h('h4', null, 'Análisis de mercado de esta necesidad'),
+        caja.append(h('h4', null, `Análisis de mercado de esta necesidad · anuncio de ${x.tienda || '—'}`),
           m.necesidad ? h('p', { class: 'frase' }, String(m.necesidad)) : null,
           h('p', null, h('b', null, 'A quién: '), String(m.quien_compra || '—'), ' · ', h('b', null, 'Dolor o deseo: '), String(m.dolor || '—')),
           m.por_que_se_vende ? h('p', null, h('b', null, 'Cómo lo vende: '), String(m.por_que_se_vende)) : null,
@@ -2936,7 +2942,8 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           cands.length ? h('div', { class: 'tienda-mercado' }, cands.map((c) => h('div', { class: 'tienda-mcand' },
             h('div', { class: 'l-foto' }, imagen(c.imagen_url, c.nombre || '')),
             h('div', null, h('div', null, h('b', null, String(c.nombre || '')), ` · ID ${c.producto_id}`),
-              h('div', { class: 'muted' }, `Costo ${cop(c.costo)} · stock ${num(c.stock)} · ${num(c.proveedores_foto)} prov. por foto`),
+              h('div', { class: 'muted' }, `Costo ${cop(c.costo)} · stock ${num(c.stock)} · ${num(c.proveedores_foto)} prov. por foto`,
+                c.proveedores_venden != null ? ` · ${num(c.proveedores_venden)} proveedor(es) lo venden${c.nombre_generico ? ` («${c.nombre_generico}»)` : ''}` : ''),
               c.por_que_cumple ? h('div', null, String(c.por_que_cumple)) : null,
               h('div', { class: 'card-acc' }, botonAnalisis({ id: c.producto_id, nombre: c.nombre, imagen_url: c.imagen_url }))))))
             : h('p', { class: 'muted' }, 'Ningún producto del catálogo pasó los filtros para esta necesidad.'),
@@ -2950,19 +2957,25 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     function ficha(x, dia, i) {
       const venta = x.estado === 'venta';
       const url = urlSegura(x.anuncio_url);
+      const m = x.mercado; const nC = m && Array.isArray(m.candidatos) ? m.candidatos.length : null;
+      // cabecera del desplegable: siempre visible, para saber qué producto y de qué tienda se está mirando
+      const cab = h('summary', { class: 'tienda-sum' },
+        h('div', { class: 'tienda-foto' }, fotoDe(x) ? imagen(fotoDe(x), x.producto || '') : h('span', { class: 'muted' }, 'sin foto')),
+        h('div', { class: 'tienda-sum-txt' }, pildoras(x),
+          h('h3', null, String(x.producto || 'Producto')),
+          h('div', { class: 'tienda-de' }, h('b', null, 'Tienda: '), String(x.tienda || '—')),
+          venta ? h('div', { class: 'muted' }, m ? `Análisis de mercado hecho · ${num(nC)} producto(s) que cumplen` : 'Sin análisis de mercado todavía')
+            : h('div', { class: 'muted' }, x.elegido && x.elegido.producto_id ? `Candidato: ${x.elegido.nombre || ''} · ID ${x.elegido.producto_id}` : 'Sin candidato todavía')));
       const cuerpo = h('div', { class: 'tienda-cuerpo' },
-        h('div', { class: 'tienda-top' },
-          h('div', { class: 'tienda-foto' }, fotoDe(x) ? imagen(fotoDe(x), x.producto || '') : h('span', { class: 'muted' }, 'sin foto')),
-          h('div', null, pildoras(x), h('h3', null, String(x.producto || 'Producto')),
-            h('div', { class: 'muted' }, String(x.tienda || ''), x.anuncios_nuevos != null ? ` · ${num(x.anuncios_nuevos)} anuncios nuevos` : '',
-              x.anuncios_activos ? ` · ${num(x.anuncios_activos)} activos` : '', x.desde ? ` · desde ${x.desde}` : '',
-              url ? [' · ', h('a', { href: url, target: '_blank', rel: 'noopener' }, 'ver anuncio')] : null),
-            x.que_es ? h('p', null, String(x.que_es)) : null)),
+        h('div', { class: 'muted' }, h('b', null, String(x.tienda || '')), x.anuncios_nuevos != null ? ` · ${num(x.anuncios_nuevos)} anuncios nuevos` : '',
+          x.anuncios_activos ? ` · ${num(x.anuncios_activos)} activos` : '', x.desde ? ` · desde ${x.desde}` : '',
+          url ? [' · ', h('a', { href: url, target: '_blank', rel: 'noopener' }, 'ver anuncio')] : null),
+        x.que_es ? h('p', null, String(x.que_es)) : null,
         x.como_lo_vende ? h('p', null, h('b', null, 'Cómo lo vende: '), String(x.como_lo_vende)) : null,
         x.quien_compra || x.dolor ? h('p', null, h('b', null, 'A quién: '), String(x.quien_compra || '—'), ' · ', h('b', null, 'Dolor o deseo: '), String(x.dolor || '—')) : null,
         Array.isArray(x.ganchos) && x.ganchos.length ? h('details', null, h('summary', null, 'Ganchos y copy del anuncio'),
           h('ul', null, x.ganchos.map((g) => h('li', null, String(g)))), x.copy ? h('p', { class: 'muted' }, String(x.copy)) : null) : null,
-        bloqueExacto(x));
+        bloqueExacto(x, dia, i));
       if (venta) cuerpo.append(bloqueMercado(x, dia, i));
       else {
         const cajaCand = h('div');
@@ -2974,7 +2987,10 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         h('div', { class: 'tienda-bloque' }, h('h4', null, x.extranjera ? 'Nuestro candidato (puede ser el mismo producto)' : 'Nuestro candidato (otro producto, misma necesidad)'), cajaCand),
         x.elegido && x.elegido.aprendizaje ? h('p', { class: 'aprendizaje' }, h('b', null, 'Aprendizaje: '), String(x.elegido.aprendizaje)) : null);
       }
-      return h('article', { class: 'tienda-test ' + (venta ? 'es-venta' : 'es-testeo') }, cuerpo);
+      const k = `tiendas.abierto.${dia}.${i}`;
+      const desp = h('details', { class: 'tienda-desp', open: ABIERTOS.has(k) || undefined,
+        ontoggle: (ev) => { if (ev.target.open) ABIERTOS.add(k); else ABIERTOS.delete(k); } }, cab, cuerpo);
+      return h('article', { class: 'tienda-test ' + (venta ? 'es-venta' : 'es-testeo') }, desp);
     }
     function pintar(r) {
       ultimo = r;

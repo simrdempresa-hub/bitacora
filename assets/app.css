@@ -688,6 +688,17 @@ details.multi .check { margin: 0; }
 .tienda-foto { width: 140px; height: 140px; border-radius: 10px; overflow: hidden; background: #f1f5f9; display: flex; align-items: center; justify-content: center; }
 .tienda-foto img { width: 100%; height: 100%; object-fit: cover; }
 @media (max-width: 560px) { .tienda-top { grid-template-columns: 96px 1fr; } .tienda-foto { width: 96px; height: 96px; } }
+/* cada producto de Tiendas es un desplegable: cabecera con foto, producto y tienda */
+.tienda-desp > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 96px 1fr 24px; gap: 14px; align-items: center; }
+.tienda-desp > summary::-webkit-details-marker { display: none; }
+.tienda-desp > summary::after { content: "▸"; font-size: 18px; color: #64748b; justify-self: end; transition: transform .15s; }
+.tienda-desp[open] > summary::after { transform: rotate(90deg); }
+.tienda-desp > summary .tienda-foto { width: 96px; height: 96px; }
+.tienda-desp > summary:hover h3 { text-decoration: underline; }
+.tienda-desp[open] > summary { border-bottom: 1px solid #e5e7eb; padding-bottom: 12px; margin-bottom: 8px; }
+.tienda-de { font-size: 15px; margin-top: 2px; }
+.tienda-otra { margin: 8px 0; }
+@media (max-width: 560px) { .tienda-desp > summary { grid-template-columns: 72px 1fr 18px; } .tienda-desp > summary .tienda-foto { width: 72px; height: 72px; } }
 .pill-testeo { background: #fde7c2; color: #7c3d06; }
 .pill-venta { background: #cdeed6; color: #14532d; }
 .tienda-bloque { border-top: 1px solid #eef0f3; margin-top: 10px; padding-top: 6px; }
