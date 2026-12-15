@@ -2241,7 +2241,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           const msj = (eo && (eo.mensaje || eo.message)) || r.mensaje || (typeof r.error === 'string' ? r.error : '') || 'Claude no pudo terminar el trabajo.';
           throw new ApiError(String(msj), 502, cod);
         }
-        const maxMin = clave === 'tiendas' ? 65 : 25; // el análisis de tiendas revisa ~37 tiendas: puede pasar de 25 min
+        const maxMin = clave === 'tiendas' ? 75 : 25; // el análisis de tiendas revisa ~37 tiendas: puede pasar de 25 min
         if (Date.now() - ini > maxMin * 60000) throw new ApiError(`El trabajo lleva más de ${maxMin} minutos. Revisa el motor e intenta otra vez.`, 504);
         await pausa(4000);
       }
@@ -2800,32 +2800,113 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     return { montar, cargar };
   })();
 
-  // ================= Vista: Tiendas (qué testean las tiendas que sigues) =================
-  // Motor: GET /api/tiendas -> {tiendas:[{tienda,page_id,q,url,nota}], ultimo, informes:[informe…]} · POST /api/ia/tiendas (trabajo).
-  // Método en la bóveda: .claude/skills/cazar-productos/tests-de-tiendas.md (sesión tiendas-seguimiento, 14 dic 2026).
+  // ================= Vista: Tiendas (qué testean y qué venden las tiendas que sigues) =================
+  // Motor: GET /api/tiendas -> {tiendas, ultimo, informes:[{dia, productos:[…], revisadas}]} · POST /api/ia/tiendas (trabajo)
+  // POST /api/ia/tiendas/mercado {dia,i} (VENTA → análisis de mercado) · POST /api/ia/tiendas/candidato {dia,i} (TESTEO)
+  // POST /api/tiendas/agregar {url, nombre, extranjera, nota}. Cada producto se identifica por IMAGEN (foto del anuncio →
+  // fotos parecidas del catálogo → Claude las compara). Nacional = solo análisis de mercado; extranjera = mismo producto.
+  // Método: .claude/skills/cazar-productos/tests-de-tiendas.md (sesión tiendas-seguimiento, 14-15 dic 2026).
   const Tiendas = (() => {
-    let cont = null; let ctl = null; let ctrl = null; let elegido = 0;
+    let cont = null; let ctl = null; let ctrl = null; let elegido = 0; let filtro = leer('tiendas.filtro', 'todos'); let ultimo = null;
     const RAZON_CORTA = { 'puente desde su producto validado': 'Puente desde su ganador', 'temporada o fecha': 'Temporada', 'video viral': 'Video viral', 'necesidad nueva': 'Necesidad nueva', 'nicho de la tienda': 'Su nicho', otro: 'Otro' };
+    const CONF = { alta: 'seguro', media: 'probable', baja: 'dudoso' };
+    const recargar = () => { if (S.tab === 'tiendas') cargar(); else if (S.vistas.tiendas) S.vistas.tiendas.sucia = true; };
     function montar(root) {
       cont = h('div');
       ctl = controlTrabajo({
         clave: 'tiendas', ruta: '/api/ia/tiendas', texto: 'Análisis de tiendas',
-        trabajando: 'Claude está revisando las tiendas que sigues en la biblioteca de anuncios (tarda de 10 a 30 min; puedes seguir usando la bitácora)',
-        alTerminar: () => { aviso('Listo el análisis de tiendas: abajo ves qué están testeando y nuestro candidato.', 'ok'); elegido = 0; if (S.tab === 'tiendas') cargar(); else if (S.vistas.tiendas) S.vistas.tiendas.sucia = true; },
+        trabajando: 'Claude está revisando tus tiendas e identificando cada producto por su imagen (tarda de 15 a 45 min; puedes seguir usando la bitácora)',
+        alTerminar: () => { aviso('Listo el análisis de tiendas.', 'ok'); elegido = 0; recargar(); },
       });
       root.append(h('div', { class: 'view-head' },
         h('div', null, h('h1', null, 'Tiendas'),
-          h('p', null, 'Qué están TESTEANDO las tiendas que sigues (anuncios de hoy o ayer, o con «Tiempo de actividad total» en horas), por qué lo testean y qué producto parecido —que nadie pauta— podemos testear nosotros. No es copiar: lo que ellos pautan es la guía de qué buscar.')),
-        ctl.btn), ctl.prog, cont);
+          h('p', null, 'Qué están TESTEANDO y qué ya VENDEN las tiendas que sigues. Cada producto se identifica por su imagen. Tiendas nacionales: solo análisis de mercado (nunca el mismo producto). Extranjeras: sí buscamos el mismo producto.')),
+        ctl.btn), ctl.prog, barraAgregar(), cont);
     }
-    function pildoraVisto(t) {
-      const v = Array.isArray(t.visto_en_boveda) && t.visto_en_boveda.length;
-      return v ? h('span', { class: 'pill pill-ok', title: 'Aparece en tu bóveda: ' + t.visto_en_boveda.join(', ') }, 'Ya lo habíamos visto')
-        : h('span', { class: 'pill pill-mal', title: 'No aparece en tu bóveda ni en lo analizado: vieron algo que nosotros no' }, 'Se nos adelantaron');
+    // ---- agregar tienda ----
+    function barraAgregar() {
+      const url = h('input', { class: 'input', type: 'url', placeholder: 'Link de la tienda o de su biblioteca de anuncios', 'aria-label': 'Link de la tienda' });
+      const nom = h('input', { class: 'input', placeholder: 'Nombre (opcional)', 'aria-label': 'Nombre de la tienda' });
+      const pais = h('select', { class: 'input', 'aria-label': 'Nacional o extranjera' }, h('option', { value: 'n' }, 'Nacional'), h('option', { value: 'e' }, 'Extranjera'));
+      const msg = h('div', { class: 'muted', role: 'status' });
+      const btn = h('button', { type: 'button', class: 'btn' }, '+ Agregar tienda');
+      btn.addEventListener('click', async () => {
+        const u = url.value.trim();
+        if (!/^https?:\/\//i.test(u)) { vaciar(msg, h('span', { class: 'malo' }, 'Pega un link que empiece por https://')); url.focus(); return; }
+        btn.disabled = true; vaciar(msg, 'Guardando en tu bóveda…');
+        try {
+          const r = await api('POST', '/api/tiendas/agregar', { body: { url: u, nombre: nom.value.trim(), extranjera: pais.value === 'e' } });
+          url.value = ''; nom.value = '';
+          vaciar(msg, `✓ ${r.tienda} quedó en seguimiento${r.extranjera ? ' (extranjera)' : ''}. Entra en el próximo «Análisis de tiendas».`);
+          if (ultimo) { ultimo.tiendas = r.tiendas || ultimo.tiendas; }
+        } catch (e) { vaciar(msg, h('span', { class: 'malo' }, noExiste(e) ? 'Tu motor aún no tiene este botón: reinícialo.' : errorTexto(e))); }
+        finally { btn.disabled = false; }
+      });
+      url.addEventListener('input', () => vaciar(msg));
+      return h('div', { class: 'tiendas-agregar' }, url, nom, pais, btn, msg);
     }
-    function tarjetaCandidato(e, caja) {
+    // ---- trabajos de una ficha (análisis de mercado / buscar candidato) ----
+    function botonTrabajo(clave, ruta, body, texto, trabajando, caja) {
+      const btn = h('button', { type: 'button', class: 'btn btn-primary' }, texto);
+      const prog = h('div', { class: 'ia-progreso', role: 'status' });
+      const k = `${clave}.${body.dia}.${body.i}`;
+      const enCurso = (a) => { btn.disabled = true; vaciar(prog, h('span', { class: 'spin', 'aria-hidden': 'true' }), textoAvance(a, trabajando)); };
+      const vincular = () => {
+        const t = TRAB[k]; if (!t) return;
+        btn.disabled = true; oirTrabajo(k, enCurso);
+        t.promesa.then(() => { vaciar(prog); aviso('Listo: ' + texto.toLowerCase() + '.', 'ok'); recargar(); },
+          (e) => vaciar(prog, avisoIA(textoIA(e)))).finally(() => { btn.disabled = false; });
+      };
+      btn.addEventListener('click', () => {
+        const otro = Object.keys(TRAB).find((x) => x.startsWith(clave + '.') && x !== k);
+        if (otro) { aviso('Espera: ya hay uno de estos corriendo. Cuando termine, toca este.', 'error'); return; }
+        correrTrabajo(k, (av) => lanzarTrabajo(k, ruta, av, body)).catch(() => {});
+        vincular();
+      });
+      if (TRAB[k]) vincular();
+      caja.append(btn, prog);
+      return caja;
+    }
+    // ---- piezas de la ficha ----
+    function pildoras(x) {
+      const v = Array.isArray(x.visto_en_boveda) && x.visto_en_boveda.length;
+      const venta = x.estado === 'venta';
+      let tiempo = String(x.horas_o_dias || x.horas_activo || '').trim();
+      if (tiempo && !/[a-záéíóú]/i.test(tiempo)) tiempo += ' h'; // informes viejos: «≈5»
+      return h('div', { class: 'pills' },
+        h('span', { class: 'pill ' + (venta ? 'pill-venta' : 'pill-testeo') }, `${venta ? 'VENTA' : 'TESTEO'}${tiempo ? ' · ' + tiempo : ''}`),
+        v ? h('span', { class: 'pill pill-ok', title: 'Dónde lo vimos: ' + x.visto_en_boveda.join(' · ') }, 'Ya lo habíamos visto')
+          : h('span', { class: 'pill pill-mal', title: 'No está en el registro de Dropi vistos, ni en analizados, testeados o fichas' }, 'No lo habíamos visto'),
+        h('span', { class: 'pill' }, x.extranjera ? 'Extranjera' : 'Nacional'),
+        x.tipo_razon && !venta ? h('span', { class: 'pill' }, RAZON_CORTA[x.tipo_razon] || String(x.tipo_razon)) : null);
+    }
+    function fotoDe(x) {
+      const ex = x.exacto || {}; const fp = Array.isArray(x.fotos_parecidas) ? x.fotos_parecidas : [];
+      // solo la foto del anuncio o la del producto EXACTO: una «parecida» puede ser otro producto
+      return x.imagen_url || (ex.producto_id ? ex.imagen_url : null) || null;
+    }
+    function bloqueExacto(x) {
+      const ex = x.exacto; const fp = Array.isArray(x.fotos_parecidas) ? x.fotos_parecidas : [];
+      if (!ex && !fp.length) return null;
+      const cab = ex && ex.producto_id
+        ? h('div', { class: 'tienda-exacto' }, h('div', { class: 'l-foto' }, imagen(ex.imagen_url, ex.nombre || '')),
+          h('div', null, h('div', null, h('b', null, 'Es este producto: '), String(ex.nombre || ''), ` · ID ${ex.producto_id}`, ex.confianza ? h('span', { class: 'muted' }, ` (${CONF[ex.confianza] || ex.confianza})`) : null),
+            h('div', { class: 'muted' }, `Stock ${num(ex.stock)} · costo ${cop(ex.costo)}${ex.primera_vez ? ` · en tu catálogo desde ${fmtDia(ex.primera_vez)}` : ''}`),
+            ex.coincide ? h('div', { class: 'muted' }, 'Coincide: ', String(ex.coincide)) : null,
+            ex.diferencias ? h('div', { class: 'muted' }, 'Diferencias: ', String(ex.diferencias)) : null,
+            x.extranjera ? h('div', null, h('b', null, 'Tienda extranjera: '), 'este mismo producto se puede testear si nadie lo pauta en Colombia.') : h('div', { class: 'muted' }, 'Tienda nacional: este NO se propone; sirve para saber qué buscar.')))
+        : h('div', { class: 'tienda-exacto' }, h('div', null, h('b', null, 'No está en Dropi'), ex && ex.nombre_real ? ` · se llama: ${ex.nombre_real}` : '',
+          ex && Array.isArray(ex.que_buscar) && ex.que_buscar.length ? h('div', { class: 'muted' }, 'Buscar como: ', ex.que_buscar.join(' · ')) : null,
+          ex && ex.diferencias ? h('div', { class: 'muted' }, String(ex.diferencias)) : null));
+      return h('div', { class: 'tienda-bloque' }, h('h4', null, 'Producto exacto (por imagen)'), cab,
+        fp.length ? h('details', null, h('summary', null, `Fotos del catálogo que se compararon (${fp.length})`),
+          h('div', { class: 'tienda-fotos' }, fp.map((c) => h('figure', { title: c.nombre }, imagen(c.imagen_url, c.nombre || ''),
+            h('figcaption', null, `${c.producto_id}${c.similitud != null ? ` · ${Math.round(c.similitud * 100)} %` : ''}`))))) : null);
+    }
+    function tarjetaCandidato(e, caja, x, dia, i) {
       if (!e || !e.producto_id) {
-        vaciar(caja, h('p', { class: 'muted' }, 'Sin candidato: ', e && e.sin_candidato_motivo ? String(e.sin_candidato_motivo) : 'no se buscó (pasó el tope de tests por análisis).'));
+        vaciar(caja, h('p', { class: 'muted' }, 'Sin candidato', e && e.sin_candidato_motivo ? ': ' + String(e.sin_candidato_motivo) : ' todavía.'));
+        if (dia) botonTrabajo('tiendas_candidato', '/api/ia/tiendas/candidato', { dia, i }, 'Buscar candidato', 'Claude busca nuestro candidato para este test', caja);
         return;
       }
       vaciar(caja, h('p', { class: 'muted' }, 'Cargando el producto…'));
@@ -2837,59 +2918,89 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
             h('div', { class: 'muted' }, `Costo ${cop(p.costo)} · sugerido ${cop(p.sugerido)} · stock ${num(p.stock)} · ${num(p.proveedores_foto)} proveedor(es) por foto`),
             e.misma_frase ? h('p', null, h('b', null, 'Misma frase: '), String(e.misma_frase)) : null,
             h('p', null, h('b', null, 'Pauta a landing: '), String(e.pauta_landing || '—'), ' · ', h('b', null, 'WhatsApp: '), String(e.pauta_whatsapp || '—')),
-            e.fuerza_necesidad ? h('p', { class: 'muted' }, `Fuerza de la necesidad: ${e.fuerza_necesidad}/5`) : null,
             e.dudosos ? h('p', { class: 'aviso-suave' }, 'Para que decidas tú (parecidos): ', String(e.dudosos)) : null,
             h('div', { class: 'card-acc' }, botonAnalisis(p)))));
       }).catch((err) => vaciar(caja, h('p', { class: 'malo' }, `ID ${e.producto_id}: `, errorTexto(err) || 'no se pudo cargar')));
     }
-    function tarjetaTest(t) {
-      const e = t.elegido || null;
-      const cajaCand = h('div');
-      tarjetaCandidato(e, cajaCand);
-      const enDropi = Array.isArray(t.en_dropi) ? t.en_dropi : [];
-      const url = urlSegura(t.anuncio_url);
-      return h('article', { class: 'tienda-test' },
-        h('header', null,
-          h('div', null, h('h3', null, String(t.producto || 'Producto')), h('div', { class: 'muted' }, String(t.tienda || ''),
-            ` · ${num(t.anuncios_nuevos)} anuncios nuevos · desde ${t.desde || '?'}${t.horas_activo ? ` · ${t.horas_activo}` : ''}`,
-            url ? [' · ', h('a', { href: url, target: '_blank', rel: 'noopener' }, 'ver anuncio')] : null)),
-          h('div', { class: 'pills' }, pildoraVisto(t), t.tipo_razon ? h('span', { class: 'pill' }, RAZON_CORTA[t.tipo_razon] || String(t.tipo_razon)) : null)),
-        t.que_es ? h('p', null, h('b', null, 'Qué es: '), String(t.que_es)) : null,
-        h('p', null, h('b', null, 'Quién compra: '), String(t.quien_compra || '—'), ' · ', h('b', null, 'Dolor: '), String(t.dolor || '—')),
-        h('p', null, h('b', null, 'Por qué lo testean: '), String(t.por_que_lo_testean || '—')),
-        t.producto_validado_tienda ? h('p', { class: 'muted' }, `Su producto validado para ese comprador: ${t.producto_validado_tienda}${t.validado_desde ? ` (desde ${t.validado_desde})` : ''}`) : null,
-        t.frase_comprador ? h('p', { class: 'frase' }, '«', String(t.frase_comprador), '»') : null,
-        Array.isArray(t.ganchos) && t.ganchos.length ? h('details', null, h('summary', null, 'Ganchos de sus anuncios'), h('ul', null, t.ganchos.map((g) => h('li', null, String(g))))) : null,
-        enDropi.length ? h('details', null, h('summary', null, 'El mismo producto en tu catálogo (para no proponerlo)'),
-          h('ul', null, enDropi.map((x) => h('li', null, `${x.nombre} · ID ${x.producto_id} · en el catálogo desde ${fmtDia(x.primera_vez)}`)))) : null,
-        h('h4', null, 'Nuestro candidato'), cajaCand,
-        e && e.aprendizaje ? h('p', { class: 'aprendizaje' }, h('b', null, 'Aprendizaje: '), String(e.aprendizaje)) : null);
+    function bloqueMercado(x, dia, i) {
+      const m = x.mercado; const caja = h('div', { class: 'tienda-bloque' });
+      if (m) {
+        const cands = Array.isArray(m.candidatos) ? m.candidatos : [];
+        caja.append(h('h4', null, 'Análisis de mercado de esta necesidad'),
+          m.necesidad ? h('p', { class: 'frase' }, String(m.necesidad)) : null,
+          h('p', null, h('b', null, 'A quién: '), String(m.quien_compra || '—'), ' · ', h('b', null, 'Dolor o deseo: '), String(m.dolor || '—')),
+          m.por_que_se_vende ? h('p', null, h('b', null, 'Cómo lo vende: '), String(m.por_que_se_vende)) : null,
+          cands.length ? h('div', { class: 'tienda-mercado' }, cands.map((c) => h('div', { class: 'tienda-mcand' },
+            h('div', { class: 'l-foto' }, imagen(c.imagen_url, c.nombre || '')),
+            h('div', null, h('div', null, h('b', null, String(c.nombre || '')), ` · ID ${c.producto_id}`),
+              h('div', { class: 'muted' }, `Costo ${cop(c.costo)} · stock ${num(c.stock)} · ${num(c.proveedores_foto)} prov. por foto`),
+              c.por_que_cumple ? h('div', null, String(c.por_que_cumple)) : null,
+              h('div', { class: 'card-acc' }, botonAnalisis({ id: c.producto_id, nombre: c.nombre, imagen_url: c.imagen_url }))))))
+            : h('p', { class: 'muted' }, 'Ningún producto del catálogo pasó los filtros para esta necesidad.'),
+          Array.isArray(m.rechazados) && m.rechazados.length ? h('details', null, h('summary', null, `Descartados por filtros (${m.rechazados.length})`),
+            h('ul', null, m.rechazados.map((r) => h('li', null, `${r.nombre || r.producto_id}: ${r.motivo}`)))) : null);
+      }
+      if (dia) botonTrabajo('tiendas_mercado', '/api/ia/tiendas/mercado', { dia, i }, m ? 'Volver a hacer el análisis de mercado' : 'Usar como análisis de mercado',
+        'Claude lee el copy y los ganchos, y busca todos los productos que suplen esa necesidad', caja);
+      return caja;
+    }
+    function ficha(x, dia, i) {
+      const venta = x.estado === 'venta';
+      const url = urlSegura(x.anuncio_url);
+      const cuerpo = h('div', { class: 'tienda-cuerpo' },
+        h('div', { class: 'tienda-top' },
+          h('div', { class: 'tienda-foto' }, fotoDe(x) ? imagen(fotoDe(x), x.producto || '') : h('span', { class: 'muted' }, 'sin foto')),
+          h('div', null, pildoras(x), h('h3', null, String(x.producto || 'Producto')),
+            h('div', { class: 'muted' }, String(x.tienda || ''), x.anuncios_nuevos != null ? ` · ${num(x.anuncios_nuevos)} anuncios nuevos` : '',
+              x.anuncios_activos ? ` · ${num(x.anuncios_activos)} activos` : '', x.desde ? ` · desde ${x.desde}` : '',
+              url ? [' · ', h('a', { href: url, target: '_blank', rel: 'noopener' }, 'ver anuncio')] : null),
+            x.que_es ? h('p', null, String(x.que_es)) : null)),
+        x.como_lo_vende ? h('p', null, h('b', null, 'Cómo lo vende: '), String(x.como_lo_vende)) : null,
+        x.quien_compra || x.dolor ? h('p', null, h('b', null, 'A quién: '), String(x.quien_compra || '—'), ' · ', h('b', null, 'Dolor o deseo: '), String(x.dolor || '—')) : null,
+        Array.isArray(x.ganchos) && x.ganchos.length ? h('details', null, h('summary', null, 'Ganchos y copy del anuncio'),
+          h('ul', null, x.ganchos.map((g) => h('li', null, String(g)))), x.copy ? h('p', { class: 'muted' }, String(x.copy)) : null) : null,
+        bloqueExacto(x));
+      if (venta) cuerpo.append(bloqueMercado(x, dia, i));
+      else {
+        const cajaCand = h('div');
+        tarjetaCandidato(x.elegido, cajaCand, x, dia, i);
+        cuerpo.append(h('div', { class: 'tienda-bloque' }, h('h4', null, 'Hipótesis: por qué lo testean'),
+          h('p', null, String(x.por_que_lo_testean || '—')),
+          x.producto_validado_tienda ? h('p', { class: 'muted' }, `Su producto validado para ese comprador: ${x.producto_validado_tienda}${x.validado_desde ? ` (desde ${x.validado_desde})` : ''}`) : null,
+          x.frase_comprador ? h('p', { class: 'frase' }, '«', String(x.frase_comprador), '»') : null),
+        h('div', { class: 'tienda-bloque' }, h('h4', null, x.extranjera ? 'Nuestro candidato (puede ser el mismo producto)' : 'Nuestro candidato (otro producto, misma necesidad)'), cajaCand),
+        x.elegido && x.elegido.aprendizaje ? h('p', { class: 'aprendizaje' }, h('b', null, 'Aprendizaje: '), String(x.elegido.aprendizaje)) : null);
+      }
+      return h('article', { class: 'tienda-test ' + (venta ? 'es-venta' : 'es-testeo') }, cuerpo);
     }
     function pintar(r) {
+      ultimo = r;
       const infs = Array.isArray(r && r.informes) ? r.informes : [];
       const tiendas = Array.isArray(r && r.tiendas) ? r.tiendas : [];
       if (elegido >= infs.length) elegido = 0;
       const inf = infs[elegido] || null;
+      const prods = inf && Array.isArray(inf.productos) ? inf.productos : [];
+      const nT = prods.filter((x) => x.estado !== 'venta').length; const nV = prods.length - nT;
       const selector = infs.length > 1 ? h('select', { class: 'input input-sm', 'aria-label': 'Informe', onchange: (ev) => { elegido = Number(ev.target.value) || 0; pintar(r); } },
-        infs.map((x, i) => h('option', { value: String(i), selected: i === elegido }, `${fmtDia(x.dia)} · ${(x.tests || []).length} tests`))) : null;
-      const tests = inf ? (inf.tests || []) : [];
+        infs.map((x, i) => h('option', { value: String(i), selected: i === elegido }, `${fmtDia(x.dia)} · ${(x.productos || []).length} productos`))) : null;
+      const chip = (k, t) => h('button', { type: 'button', class: 'chip' + (filtro === k ? ' on' : ''), 'aria-pressed': String(filtro === k), onclick: () => { filtro = k; guardar('tiendas.filtro', k); pintar(r); } }, t);
+      const vis = prods.map((x, i) => [x, i]).filter(([x]) => filtro === 'todos' || (filtro === 'venta' ? x.estado === 'venta' : x.estado !== 'venta'));
       const aprend = [];
-      infs.forEach((x) => (x.tests || []).forEach((t) => { if (t.elegido && t.elegido.aprendizaje) aprend.push({ dia: x.dia, t }); }));
+      infs.forEach((x) => (x.productos || []).forEach((t) => { if (t.elegido && t.elegido.aprendizaje) aprend.push({ dia: x.dia, t }); }));
       vaciar(cont,
         h('div', { class: 'res-head' },
-          h('div', null, inf ? [h('strong', null, num(tests.length)), ` productos en test · ${num(inf.tiendas)} tiendas revisadas el ${fmtFechaHora(inf.hecho || inf.dia)}`] : 'Aún no hay análisis de tiendas. Toca «Análisis de tiendas».'),
+          h('div', null, inf ? [h('strong', null, num(nT)), ' en testeo · ', h('strong', null, num(nV)), ` en venta · ${num(inf.tiendas)} tiendas revisadas el ${fmtFechaHora(inf.hecho || inf.dia)}`] : 'Aún no hay análisis de tiendas. Toca «Análisis de tiendas».'),
           selector),
-        inf && tests.length ? h('div', { class: 'tiendas-tests' }, tests.map(tarjetaTest))
-          : inf ? vacio('Hoy ninguna tienda está testeando', 'Ninguna tienda tiene anuncios de hoy o ayer. Vuelve a intentarlo mañana.') : null,
-        inf && Array.isArray(inf.escalando) && inf.escalando.length ? h('section', { class: 'tiendas-sec' }, h('h2', null, 'Escalando (no es test: ganador con copys nuevos)'),
-          h('ul', null, inf.escalando.map((x) => h('li', null, h('b', null, `${x.tienda}: ${x.producto}`), ' — ', String(x.nota || ''))))) : null,
+        inf ? h('div', { class: 'chips' }, chip('todos', 'Todos'), chip('testeo', `Testeo (${nT})`), chip('venta', `Venta (${nV})`)) : null,
+        vis.length ? h('div', { class: 'tiendas-tests' }, vis.map(([x, i]) => ficha(x, inf.dia, i)))
+          : inf ? vacio('Nada en este filtro', 'Cambia el filtro o vuelve a correr el análisis.') : null,
         aprend.length ? h('section', { class: 'tiendas-sec' }, h('h2', null, 'Aprendizajes: lo que debimos ver antes'),
           h('ul', null, aprend.slice(0, 30).map(({ dia, t }) => h('li', null, h('span', { class: 'muted' }, `${fmtDia(dia)} · ${t.tienda} · ${t.producto}: `), String(t.elegido.aprendizaje))))) : null,
         inf && Array.isArray(inf.revisadas) && inf.revisadas.length ? h('details', { class: 'tiendas-sec' }, h('summary', null, `Tiendas revisadas (${inf.revisadas.length})`),
           h('ul', null, inf.revisadas.map((x) => h('li', null, `${x.tienda}: ${num(x.activos)} activos · ${num(x.nuevos)} nuevos${x.nota ? ` · ${x.nota}` : ''}`)))) : null,
         h('details', { class: 'tiendas-sec' }, h('summary', null, `Tus tiendas en seguimiento (${tiendas.length})`),
-          h('p', { class: 'muted' }, 'La lista sale de tu bóveda: wiki/seguimiento-tiendas.md. Para agregar o quitar una tienda, edítala ahí.'),
-          h('ul', null, tiendas.map((x) => { const u = urlSegura(x.url); return h('li', null, u ? h('a', { href: u, target: '_blank', rel: 'noopener' }, x.tienda) : x.tienda, x.nota ? h('span', { class: 'muted' }, ` · ${x.nota}`) : null); }))));
+          h('p', { class: 'muted' }, 'La lista vive en tu bóveda (wiki/seguimiento-tiendas.md). Agrega tiendas con el botón de arriba.'),
+          h('ul', null, tiendas.map((x) => { const u = urlSegura(x.url); return h('li', null, u ? h('a', { href: u, target: '_blank', rel: 'noopener' }, x.tienda) : x.tienda, x.internacional ? h('span', { class: 'pill' }, 'Extranjera') : null, x.nota ? h('span', { class: 'muted' }, ` · ${x.nota}`) : null); }))));
     }
     async function cargar() {
       if (ctrl) ctrl.abort();

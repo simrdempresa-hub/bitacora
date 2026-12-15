@@ -677,3 +677,25 @@ details.multi .check { margin: 0; }
 .tiendas-sec { margin-top: 18px; }
 .tiendas-sec h2 { font-size: 16px; margin: 0 0 8px; }
 .tiendas-sec li { margin: 4px 0; font-size: 14px; }
+
+/* ===== Tiendas v2 (15 dic): ficha por producto, testeo/venta, producto exacto por imagen ===== */
+.tiendas-agregar { display: grid; grid-template-columns: 2fr 1fr auto auto; gap: 8px; align-items: center; margin: 10px 0 16px; }
+.tiendas-agregar > div { grid-column: 1 / -1; font-size: 13px; }
+@media (max-width: 700px) { .tiendas-agregar { grid-template-columns: 1fr; } }
+.tienda-test.es-testeo { border-left: 4px solid #d97706; }
+.tienda-test.es-venta { border-left: 4px solid #16a34a; }
+.tienda-top { display: grid; grid-template-columns: 140px 1fr; gap: 14px; align-items: start; }
+.tienda-foto { width: 140px; height: 140px; border-radius: 10px; overflow: hidden; background: #f1f5f9; display: flex; align-items: center; justify-content: center; }
+.tienda-foto img { width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 560px) { .tienda-top { grid-template-columns: 96px 1fr; } .tienda-foto { width: 96px; height: 96px; } }
+.pill-testeo { background: #fde7c2; color: #7c3d06; }
+.pill-venta { background: #cdeed6; color: #14532d; }
+.tienda-bloque { border-top: 1px solid #eef0f3; margin-top: 10px; padding-top: 6px; }
+.tienda-exacto { display: grid; grid-template-columns: 72px 1fr; gap: 10px; align-items: start; background: #f8fafc; border-radius: 10px; padding: 8px; font-size: 14px; }
+.tienda-exacto > div:only-child { grid-column: 1 / -1; }
+.tienda-exacto img, .tienda-mcand img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+.tienda-fotos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.tienda-fotos figure { margin: 0; width: 84px; text-align: center; font-size: 11px; color: #64748b; }
+.tienda-fotos img { width: 84px; height: 84px; object-fit: cover; border-radius: 6px; }
+.tienda-mercado { display: grid; gap: 8px; margin: 8px 0; }
+.tienda-mcand { display: grid; grid-template-columns: 72px 1fr; gap: 10px; background: #f8fafc; border-radius: 10px; padding: 8px; font-size: 14px; }
