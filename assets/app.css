@@ -658,3 +658,22 @@ details.multi .check { margin: 0; }
 .ia-login-acciones{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}.ia-login-estado{font-size:14px}
 
 .necesidad{border:1px solid var(--line,#e4e7ea);border-radius:14px;padding:16px;margin:14px 0}.necesidad h3{margin:0 0 8px;font-size:19px}.nec-prueba{margin-bottom:12px}.nec-dato{margin:2px 0;font-size:15px}
+
+/* ===== Pestaña Tiendas (qué testean las tiendas en seguimiento) ===== */
+.tiendas-tests { display: grid; gap: 14px; }
+.tienda-test { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px 16px; }
+.tienda-test header { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.tienda-test h3 { margin: 0 0 2px; font-size: 17px; }
+.tienda-test h4 { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #475569; }
+.tienda-test p { margin: 6px 0; font-size: 14px; }
+.tienda-test .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.pill { display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; background: #eef2f7; color: #475569; }
+.pill-ok { background: var(--ok-soft); color: var(--ok); }
+.pill-mal { background: #f4c7c3; color: #8a1c13; }
+.tienda-test .frase { font-style: italic; color: #334155; }
+.tienda-test .aprendizaje { background: #eff6ff; border-radius: 8px; padding: 8px 10px; color: #1e3a8a; }
+.tienda-cand { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: start; background: #f8fafc; border-radius: 10px; padding: 10px; }
+.tienda-cand img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; }
+.tiendas-sec { margin-top: 18px; }
+.tiendas-sec h2 { font-size: 16px; margin: 0 0 8px; }
+.tiendas-sec li { margin: 4px 0; font-size: 14px; }
