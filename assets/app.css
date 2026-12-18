@@ -772,3 +772,10 @@ dialog.tienda-modal { width: min(920px, calc(100vw - 24px)); }
 .mov-filtros .check { grid-column: span 2; margin: 0; }
 .mov-analisis { border: 1px solid #c4b5fd; border-radius: 14px; padding: 12px 16px; margin: 0 0 16px; }
 .mov-analisis > summary { cursor: pointer; font-weight: 700; font-size: 16px; }
+.viables-ficha { border: 1px solid #c4b5fd; border-radius: 14px; padding: 12px 16px; margin: 0 0 18px; }
+.viables-ficha h3 { margin: 0; }
+.viables-ficha .grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: 10px; }
+.ids-prov { font-size: 12.5px; margin-top: 6px; }
+.ids-prov ul { margin: 4px 0 0; padding-left: 16px; }
+.inicio-indice { margin: 0 0 16px; }
+.nov-dudosos { margin-top: 16px; }

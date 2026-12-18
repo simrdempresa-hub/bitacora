@@ -267,9 +267,10 @@
       aviso('Catálogo actualizado.', 'ok');
       for (const v of Object.values(S.vistas)) v.sucia = true;
       cargarCategorias();
-      if (S.esperaNovedades) { // terminó "Buscar novedades": mostrar la pestaña Novedades
+      if (S.esperaNovedades) { // terminó "Buscar novedades": mostrar Novedades (en Inicio)
         S.esperaNovedades = false;
-        if (S.tab !== 'novedades') location.hash = '#novedades'; else mostrarTab('novedades', true);
+        if (S.tab !== 'inicio') { location.hash = '#inicio'; mostrarTab('inicio'); }
+        Novedades.cargar(); irASeccion('#inicio-novedades');
       } else mostrarTab(S.tab, true);
     }
   }
@@ -363,7 +364,8 @@
   }
 
   // ================= Navegación =================
-  const TABS = ['inicio', 'buscar', 'novedades', 'analizados', 'testeados', 'tiendas'];
+  const TABS = ['inicio', 'buscar', 'analizados', 'testeados', 'tiendas']; // 18 dic: Novedades vive en Inicio
+  function irASeccion(sel) { const el = $(sel); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 150, behavior: 'smooth' }); }
   function tabDeHash() { const t = location.hash.replace('#', '').split('/')[0]; return TABS.includes(t) ? t : null; }
   function mostrarTab(tab, forzar = false) {
     if (!TABS.includes(tab)) tab = 'inicio';
@@ -501,7 +503,7 @@
   // Grilla paginada reutilizable
   function crearResultados(cont, onTotal) {
     let ctrl = null;
-    return async function cargar({ titulo, consulta, pagina = 0, ir, encabezado, vacioEl, local, tarjetaDe }) {
+    return async function cargar({ titulo, consulta, pagina = 0, ir, encabezado, vacioEl, local, tarjetaDe, sinSubir }) {
       if (ctrl) ctrl.abort();
       ctrl = new AbortController(); const miCtrl = ctrl;
       const viejo = cont.querySelector('.grid');
@@ -519,7 +521,7 @@
             h('div', null, total ? [h('strong', null, num(total)), ' ', titulo, items.length < total ? ` · mostrando ${num(desde + 1)}–${num(desde + items.length)}` : ''] : null),
             encabezado || null),
           items.length ? h('div', { class: 'grid' }, items.map((p) => (tarjetaDe ? tarjetaDe(p) : tarjeta(p)))) : (vacioEl || vacio('Sin resultados', 'Prueba con otros filtros.')),
-          paginador(total, pagina, por, (i) => { ir(i); window.scrollTo({ top: 0, behavior: 'smooth' }); }));
+          paginador(total, pagina, por, (i) => { ir(i); if (!sinSubir) window.scrollTo({ top: 0, behavior: 'smooth' }); }));
       } catch (e) {
         if (esAbort(e)) return;
         if (onTotal) onTotal(null);
@@ -1892,6 +1894,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     } }, 'Importar');
 
     return h('div', { class: 'an' },
+      p.volver ? h('button', { type: 'button', class: 'btn btn-sm', style: { marginBottom: '10px' }, onclick: () => abrirAnalisis(p.volver.id, p.volver) }, `‹ Volver a ${p.volver.nombre || 'el producto que se vende'}`) : null,
       h('div', { class: 'an-head' },
         h('div', null,
           h('h2', null, p.nombre || `Producto ${p.id}`),
@@ -1903,6 +1906,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           h('a', { class: 'btn', href: DROPI_PRODUCTO(p.id), target: '_blank', rel: 'noopener noreferrer' }, 'Ver en Dropi ↗'),
           estadoG)),
       iaMsg,
+      n(p.dias_seguidos) != null ? bloqueViables(p) : null,
       h('div', { class: 'an-top' },
         h('div', null, galeriaGrande(p), enlacesBusqueda(p), bloqueStock(p.id, false, p.costo)),
         h('div', null,
@@ -2294,6 +2298,44 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     return { btn, prog };
   }
 
+  // ---- 18 dic: ficha de un producto con movimiento → otros productos para esa necesidad, máximo 4 proveedores ----
+  function idsProveedores(c) {
+    const fila = (x, este) => h('li', null, h('b', null, `ID ${x.id}`), ` · ${cop(x.costo)} · stock ${num(x.stock)}`, x.insignia ? [' ', insignia(x.insignia)] : null, este ? ' · este' : null);
+    const otros = Array.isArray(c.otros_proveedores) ? c.otros_proveedores : [];
+    return h('div', { class: 'ids-prov' }, h('b', null, `${num(c.proveedores)} ${n(c.proveedores) === 1 ? 'proveedor lo tiene' : 'proveedores lo tienen'}`),
+      h('ul', null, fila(c, otros.length > 0), otros.map((x) => fila(x))));
+  }
+  function bloqueViables(p) {
+    const clave = 'viables_' + p.id;
+    const caja = h('section', { class: 'viables-ficha' });
+    const tit = (extra) => h('div', { class: 'inicio-head' }, h('h3', null, 'Productos viables de testeo'), extra || null);
+    const boton = (texto) => h('button', { type: 'button', class: 'btn btn-sm', onclick: () => buscar() }, texto);
+    const dato = (t, v) => (v ? h('p', { class: 'nec-dato' }, h('b', null, t + ': '), String(v)) : null);
+    const pintar = (r) => {
+      const cands = Array.isArray(r.candidatos) ? r.candidatos : []; const rech = Array.isArray(r.rechazados) ? r.rechazados : [];
+      vaciar(caja, tit(boton('Buscar otra vez')),
+        h('p', { class: 'muted inicio-sub' }, 'Otros productos de tu catálogo que cumplen la misma necesidad, con máximo 4 proveedores y stock de 90 o más. De cada uno ves el más barato, primero los de proveedor premium, verificado o exclusivo. Falta revisar si alguien los pauta: ábrelos y toca ⟳ competidores.'),
+        h('div', { class: 'nec-prueba' }, dato('Necesidad', r.necesidad), dato('Quién compra', r.quien_compra), dato('Qué dolor resuelve', r.dolor)),
+        cands.length ? h('div', { class: 'grid' }, cands.map((c) => tarjeta({ ...c, volver: p }, { nota: c.por_que_cumple || null, extra: idsProveedores(c) })))
+          : h('p', null, 'Ningún producto del catálogo cumplió con máximo 4 proveedores para esta necesidad. Prueba con «Buscar otra vez» o con otro producto.'),
+        rech.length ? h('details', { class: 'lista-det' }, h('summary', null, `${num(rech.length)} descartados`), h('ul', null, rech.map((x) => h('li', null, `${x.nombre || x.producto_id}: ${x.motivo}`)))) : null);
+    };
+    const leerV = () => api('GET', `/api/movimiento/${encodeURIComponent(p.id)}/viables`, { timeout: 90000 });
+    async function buscar() {
+      const prog = h('div', { class: 'ia-progreso', role: 'status' });
+      vaciar(caja, tit(), prog);
+      const pend = trabajoPendiente(clave);
+      const tarea = correrTrabajo(clave, (av) => (pend ? seguirTrabajo(clave, pend.id, av) : lanzarTrabajo(clave, '/api/ia/viables', av, { producto_id: p.id })));
+      oirTrabajo(clave, (a) => vaciar(prog, h('span', { class: 'spin', 'aria-hidden': 'true' }), textoAvance(a, 'Buscando productos viables para esta necesidad (tarda unos 2 minutos la primera vez; puedes cerrar la ficha y seguir)')));
+      try { await tarea; pintar(await leerV()); if (!caja.isConnected) aviso(`Listos los viables de «${p.nombre}»: abre su ficha para verlos.`, 'ok'); }
+      catch (e) { vaciar(caja, tit(boton('Reintentar')), avisoIA(textoIA(e))); }
+    }
+    vaciar(caja, tit(), h('div', { class: 'skel g-skel' }));
+    if (TRAB[clave] || trabajoPendiente(clave)) buscar();
+    else leerV().then((r) => (r && r.hecho ? pintar(r) : buscar())).catch((e) => vaciar(caja, tit(boton('Reintentar')), h('p', { class: 'muted' }, errorTexto(e) || 'No se pudo cargar.')));
+    return caja;
+  }
+
   // ================= Vista: Novedades =================
   const Novedades = (() => {
     let tipo = leer('nov.tipo', 'nuevo'); let dias = n(leer('nov.dias', 7)) || 7; let pagina = 0;
@@ -2410,9 +2452,10 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       cont = h('div'); revCont = h('section', { class: 'nov-revisar' });
       root.append(
         h('div', { class: 'view-head' },
-          h('div', null, h('h1', null, 'Novedades'), h('p', null, 'Se revisan solas cada 15 min mientras la USB está conectada. Con los filtros de la mentoría: stock ≥ 90, sin Sex Shop, ≤ 4 proveedores por foto. No se muestran perfumes, joyería, juguetes ni humidificadores (sí lo de bebé o niño que resuelve una necesidad).')),
+          h('div', null, h('h2', null, 'Novedades'), h('p', null, 'Productos nuevos de verdad en Dropi y productos que se agotaron y el proveedor les volvió a poner stock. Se revisan solas cada 15 min mientras la USB está conectada. Con los filtros de la mentoría: stock ≥ 90, sin Sex Shop, ≤ 4 proveedores por foto. No se muestran perfumes, joyería, juguetes ni humidificadores (sí lo de bebé o niño que resuelve una necesidad).')),
           h('button', { type: 'button', class: 'btn btn-sm', title: 'Revisa en Dropi solo lo nuevo ahora mismo', onclick: buscarNovedades }, 'Buscar novedades ahora')),
-        h('div', { class: 'nov-barra' }, chips, selDias), expl, revCont, cont);
+        h('div', { class: 'nov-barra' }, chips, selDias), expl, cont,
+        h('details', { class: 'mas-detalle nov-dudosos' }, h('summary', null, 'Dudosos: quizá ya existían en Dropi (revísalos tú)'), revCont));
       marcar();
       cargarRes = crearResultados(cont);
     }
@@ -2440,10 +2483,10 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       return cargarRes({
         titulo: tipo === 'nuevo' ? 'productos nuevos en Dropi' : 'productos que volvieron a tener stock', pagina,
         consulta: async (signal) => {
-          try { const r = await api('GET', '/api/novedades', { query: { tipo, dias, pagina, por: POR_PAGINA }, signal }); pintarRevisar(r); return r; }
+          try { const r = await api('GET', '/api/novedades', { query: { tipo, dias, pagina, por: POR_PAGINA }, signal, timeout: 180000 }); pintarRevisar(r); return r; }
           catch (e) { if (revCont) vaciar(revCont); if (noExiste(e)) throw new ApiError('Aún no disponible: tu motor todavía no tiene esta sección de novedades.', 404); throw e; }
         },
-        ir: (i) => { pagina = i; cargar(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+        sinSubir: true, ir: (i) => { pagina = i; Promise.resolve(cargar()).then(() => irASeccion('#inicio-novedades')); },
         tarjetaDe: tarjetaNovedad,
         vacioEl: vacio(tipo === 'nuevo' ? 'No hay productos nuevos en este periodo' : 'Ningún producto volvió a tener stock en este periodo', 'Prueba con un periodo más largo o toca «Buscar novedades ahora».'),
       });
@@ -2555,15 +2598,17 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     } catch (e) { const m = noExiste(e) ? 'Aún no disponible: tu motor todavía no tiene este botón.' : errorTexto(e); if (m) aviso(m, 'error'); }
   }
   const Inicio = (() => {
-    let panel, bMerc, bMov, bAn, bNov, ctrl;
+    let panel, bMerc, bMov, bAn, bNov, ctrl; let nT = 0;
     const TXT_MERCADO = 'Un agente de Claude revisa la biblioteca de anuncios, valida necesidades (anuncios con 8+ días) y busca en tu catálogo productos similares que nadie pauta. Se revisa cada hora entre 7 a. m. y 9 p. m. con la app de Claude abierta; cada día a las 8 a. m. se hace solo.';
     const ESTADO_PED = { pendiente: 'Pendiente', en_proceso: 'En proceso', listo: 'Listo', error: 'Error' };
     function montar(root) {
       panel = h('div');
       bMerc = h('section', { class: 'inicio-bloque mercado-ia' });
-      bMov = h('section', { class: 'inicio-bloque' }); bAn = h('section', { class: 'inicio-bloque' });
+      bMov = h('section', { class: 'inicio-bloque', id: 'inicio-movimiento' }); bAn = h('section', { class: 'inicio-bloque' });
       bNov = h('section', { class: 'inicio-bloque', id: 'inicio-novedades' });
-      root.append(panel, bMerc, bMov, bAn, bNov);
+      const ir = (t, sel) => h('button', { type: 'button', class: 'chip', onclick: () => irASeccion(sel) }, t);
+      root.append(panel, h('div', { class: 'chips inicio-indice' }, ir('Movimiento de stock', '#inicio-movimiento'), ir('Novedades', '#inicio-novedades')), bMov, bNov, bMerc, bAn);
+      Novedades.montar(bNov);
     }
     // Motor sin /api/inicio: arma lo mismo con /api/buscar (y /api/destacados si existe).
     async function respaldo(signal) {
@@ -2584,10 +2629,10 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       pintarPanel(null);
       const esq = () => h('div', { class: 'grid grid-5' }, Array.from({ length: 5 }, () => h('div', { class: 'skel skel-card' })));
       if (!mRes) montarMov();
-      cargarMov();
+      if (Date.now() - mT > 600000) cargarMov(); // al cerrar una ficha la lista se queda donde estaba
       vaciar(bAn, h('h2', null, 'Viables por biblioteca de anuncios'), esq());
       pintarMercado(mi.signal);
-      pintarNovedades(mi.signal);
+      if (Date.now() - nT > 300000) { nT = Date.now(); Novedades.cargar(); }
       let d;
       try { d = await api('GET', '/api/inicio', { signal: mi.signal }); }
       catch (e) {
@@ -2722,26 +2767,11 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       });
       caja.append(h('h3', null, 'Pegar resultado del análisis de mercado'), ta, h('div', { style: { marginTop: '8px' } }, revisar), res);
     }
-    // ---- Resumen de novedades (la lista completa está en la pestaña Novedades) ----
-    async function pintarNovedades(signal) {
-      const linea = h('p', { class: 'muted inicio-sub' }, 'Consultando novedades…');
-      vaciar(bNov, h('div', { class: 'inicio-head' }, h('h2', null, 'Novedades'), h('a', { class: 'btn btn-sm', href: '#novedades' }, 'Ver novedades')), linea);
-      try {
-        const [a, b] = await Promise.all(['nuevo', 'restock'].map((tp) => api('GET', '/api/novedades', { query: { tipo: tp, dias: 1, pagina: 0, por: 1 }, signal })));
-        if (signal && signal.aborted) return;
-        const ta = n(a && a.total) ?? itemsDe(a).length; const tb = n(b && b.total) ?? itemsDe(b).length;
-        vaciar(linea, 'En el último día: ', h('b', null, num(ta)), ta === 1 ? ' producto nuevo en Dropi' : ' productos nuevos en Dropi', ' y ',
-          h('b', null, num(tb)), tb === 1 ? ' volvió a tener stock.' : ' volvieron a tener stock.');
-      } catch (e) {
-        if (esAbort(e)) return;
-        linea.textContent = noExiste(e) ? 'Novedades: aún no disponible en tu motor.' : (errorTexto(e) || '');
-      }
-    }
     // ---- 18 dic: TODO lo que tiene movimiento de stock (no 5), con filtros y análisis de mercado sobre esa lista ----
-    const MOV_DEF = { dias_min: 5, prov_max: 4, unid_min: '', costo_min: '', costo_max: '', stock_min: '', cat: '', orden: 'unidades', sin_categorias: '' };
-    let mf = { ...MOV_DEF, ...leer('mov.filtros', {}) };
-    let mPag = 0; let mRes = null; let mAnalisis = null; let mInfo = null;
-    const cambiarMov = debounce(() => { guardar('mov.filtros', mf); mPag = 0; cargarMov(); }, 350);
+    const MOV_DEF = { dias_min: 5, unid_min: '', costo_min: '', costo_max: '', stock_min: '', cat: '', orden: 'unidades', sin_categorias: '' };
+    let mf = { ...MOV_DEF, ...leer('mov.filtros2', {}) };
+    let mPag = 0; let mRes = null; let mAnalisis = null; let mInfo = null; let mT = 0;
+    const cambiarMov = debounce(() => { guardar('mov.filtros2', mf); mPag = 0; cargarMov(); }, 350);
     function montarMov() {
       const inp = (k, props = {}) => h('input', { class: 'input', type: 'number', min: '0', inputmode: 'numeric', value: mf[k], oninput: (e) => { mf[k] = e.target.value === '' ? '' : Number(e.target.value); cambiarMov(); }, ...props });
       const cat = selectCategorias(mf.cat);
@@ -2749,22 +2779,22 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const ctl = controlTrabajo({
         clave: 'movimiento', ruta: '/api/ia/movimiento', texto: 'Análisis de mercado con estos productos', cuerpo: () => ({ filtros: { ...mf } }),
         trabajando: 'Claude usa esta lista como mercado y busca OTROS productos de tu catálogo (tarda varios minutos; puedes seguir usando la bitácora)',
-        alTerminar: () => { aviso('Listo: arriba de la lista quedaron los productos encontrados.', 'ok'); if (S.vistas.analizados) S.vistas.analizados.sucia = true; mPag = 0; cargarMov(); },
+        alTerminar: () => { aviso('Listo: abre «Productos encontrados con este mercado», arriba de la lista.', 'ok'); if (S.vistas.analizados) S.vistas.analizados.sucia = true; mPag = 0; cargarMov(); },
       });
-      ctl.btn.classList.add('btn-mercado');
-      const caja = h('div'); mAnalisis = h('div'); mInfo = h('p', { class: 'muted inicio-sub' });
+      ctl.btn.className = 'btn btn-sm';
+      const caja = h('div'); mAnalisis = h('div'); mInfo = h('p', { class: 'muted inicio-sub', id: 'inicio-mov-lista' });
       vaciar(bMov,
-        h('div', { class: 'inicio-head' }, h('h2', null, 'Viables por movimiento de stock'), ctl.btn),
+        h('div', { class: 'inicio-head' }, h('h2', null, 'Productos con movimiento de stock'), ctl.btn),
         ctl.prog,
-        h('p', { class: 'muted inicio-sub' }, 'Todos los productos de tu catálogo a los que les baja el stock varios días seguidos: se están vendiendo. No son para copiarlos: son tu análisis de mercado. Filtra y toca el botón para encontrar otro producto que cumpla la misma necesidad.'),
+        h('p', { class: 'muted inicio-sub' }, 'Todo lo que se está vendiendo 5 días seguidos o más, sin importar cuántos proveedores tenga. Es tu análisis de mercado: abre la ficha del que te interese y ahí te salen los productos viables de testeo (máximo 4 proveedores) para esa misma necesidad.'),
         h('div', { class: 'mov-filtros' },
-          campo('Días seguidos ≥', inp('dias_min', { min: '1', max: '30' })), campo('Proveedores ≤', inp('prov_max', { min: '1', placeholder: 'Todos' })),
+          campo('Días seguidos ≥', inp('dias_min', { min: '1', max: '30' })),
           campo('Unidades vendidas ≥', inp('unid_min', { placeholder: '0' })), campo('Costo desde', inp('costo_min', { placeholder: '$' })),
           campo('Costo hasta', inp('costo_max', { placeholder: '$' })), campo('Stock mínimo', inp('stock_min', { placeholder: 'Todos' })),
           campo('Categoría', cat),
           campo('Ordenar por', selectDe([['unidades', 'Más unidades vendidas'], ['dias', 'Más días seguidos'], ['costo_asc', 'Menor costo'], ['costo_desc', 'Mayor costo']], mf.orden, { onchange: (e) => { mf.orden = e.target.value; cambiarMov(); } })),
           h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: String(mf.sin_categorias) === '1', onchange: (e) => { mf.sin_categorias = e.target.checked ? '1' : ''; cambiarMov(); } }), h('span', null, 'Ocultar perfumes, joyería, juguetes y humidificadores')),
-          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { mf = { ...MOV_DEF }; guardar('mov.filtros', mf); mPag = 0; montarMov(); cargarMov(); } }, 'Restablecer')),
+          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { mf = { ...MOV_DEF }; guardar('mov.filtros2', mf); mPag = 0; montarMov(); cargarMov(); } }, 'Restablecer')),
         mAnalisis, mInfo, caja);
       mRes = crearResultados(caja);
     }
@@ -2777,14 +2807,15 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       return mRes({
         titulo: 'productos con movimiento de stock', pagina: mPag, tarjetaDe: tarjetaMov,
         consulta: async (signal) => {
-          const q = { ...mf, prov_max: mf.prov_max === '' ? 9999 : mf.prov_max, dias_min: mf.dias_min === '' ? 1 : mf.dias_min };
+          const q = { ...mf, dias_min: mf.dias_min === '' ? 1 : mf.dias_min };
           const r = await api('GET', '/api/movimiento', { query: { ...q, pagina: mPag, por: POR_PAGINA }, signal, timeout: 60000 });
           mInfo.textContent = [n(r.ocultos_exagerados) ? `No se muestran ${num(r.ocultos_exagerados)} con un día de bajada exagerada frente a los demás (los mueve el proveedor)` : '',
             n(r.dias_historial) != null ? `historial: ${num(r.dias_historial)} días completos` : ''].filter(Boolean).join(' · ');
+          mT = Date.now();
           if (mPag === 0) pintarMovAnalisis(r.analisis);
           return r;
         },
-        ir: (i) => { mPag = i; const y = mInfo.getBoundingClientRect().top + window.scrollY - 150; Promise.resolve(cargarMov()).then(() => window.scrollTo({ top: y, behavior: 'smooth' })); },
+        sinSubir: true, ir: (i) => { mPag = i; Promise.resolve(cargarMov()).then(() => irASeccion('#inicio-mov-lista')); },
         vacioEl: vacio('Ningún producto cumple esos filtros', 'Baja los días seguidos o quita algún filtro.'),
       });
     }
@@ -2793,7 +2824,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       if (!a) { vaciar(mAnalisis); return; }
       const dato = (t, v) => (v ? h('p', { class: 'nec-dato' }, h('b', null, t + ': '), String(v)) : null);
       const rech = Array.isArray(a.rechazados) ? a.rechazados : [];
-      vaciar(mAnalisis, h('details', { class: 'mov-analisis', open: true },
+      vaciar(mAnalisis, h('details', { class: 'mov-analisis' },
         h('summary', null, `Productos encontrados con este mercado · ${fmtFechaHora(a.hecho)}`),
         h('p', { class: 'muted inicio-sub' }, `Claude leyó ${num(a.leidos)} productos con movimiento.`, n(a.leidos) < n(a.total_lista) ? ` (de ${num(a.total_lista)}; usa los filtros para acotar)` : '', ' Los de abajo cumplen la misma necesidad, tienen máximo 4 proveedores y stock de 90 o más.'),
         a.pauta_error ? h('div', { class: 'aviso-suave' }, 'No se pudo revisar si alguien los pauta: revísalo con ⟳ competidores en cada producto.') : null,
@@ -3172,7 +3203,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   })();
 
   // ================= Registro de vistas =================
-  const VISTAS = { inicio: Inicio, buscar: Buscador, novedades: Novedades, analizados: Analizados, testeados: Testeados, tiendas: Tiendas };
+  const VISTAS = { inicio: Inicio, buscar: Buscador, analizados: Analizados, testeados: Testeados, tiendas: Tiendas };
 
   // ================= Botones del encabezado =================
   const guia = $('#guia');
