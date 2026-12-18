@@ -779,3 +779,9 @@ dialog.tienda-modal { width: min(920px, calc(100vw - 24px)); }
 .ids-prov ul { margin: 4px 0 0; padding-left: 16px; }
 .inicio-indice { margin: 0 0 16px; }
 .nov-dudosos { margin-top: 16px; }
+
+/* ===== Tiendas (18 dic): 5+ días vendiendo y viables del catálogo ===== */
+.tm-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tm-stats .st-cinco { border-top: 4px solid #2563eb; }
+@media (max-width: 640px) { .tm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tm-mercado h4 { margin: 12px 0 6px; font-size: 15px; }

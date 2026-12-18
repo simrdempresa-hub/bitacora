@@ -2903,7 +2903,9 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   // Método: .claude/skills/cazar-productos/tests-de-tiendas.md
   const Tiendas = (() => {
     let cont = null; let ctl = null; let ctrl = null; let elegido = 0; let ultimo = null;
-    let filtro = leer('tiendas.filtro3', ''); // '' = todos · 'testeo' · 'venta'
+    const DIAS_MIN = 5;
+    let filtro = 'cinco'; // 'cinco' = 5+ días vendiendo (siempre se entra aquí) · 'venta' · 'testeo' · '' = todos
+    const intentados = new Set(); // búsquedas automáticas que ya se lanzaron en esta visita
     let sel = null; // producto abierto en la ventana: {dia, i, clave}
     const RAZON_CORTA = { 'puente desde su producto validado': 'Puente desde su ganador', 'temporada o fecha': 'Temporada', 'video viral': 'Video viral', 'necesidad nueva': 'Necesidad nueva', 'nicho de la tienda': 'Su nicho', otro: 'Otro' };
     const CONF = { alta: 'seguro', media: 'probable', baja: 'dudoso' };
@@ -2911,7 +2913,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     const dlg = $('#tienda-modal'); const cuerpoDlg = $('#tienda-modal-body');
     $('#tienda-modal-cerrar').addEventListener('click', () => dlg.close());
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-    dlg.addEventListener('close', () => { sel = null; });
+    dlg.addEventListener('close', () => { if (!dlg.open) sel = null; });
     const recargar = () => { if (S.tab === 'tiendas') cargar(); else if (S.vistas.tiendas) S.vistas.tiendas.sucia = true; };
 
     function montar(root) {
@@ -2923,12 +2925,13 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       });
       root.append(h('div', { class: 'view-head' },
         h('div', null, h('h1', null, 'Tiendas'),
-          h('p', null, 'Todo lo que pautan las tiendas que sigues. TESTEO = sus anuncios llevan 24 h o menos. VENDIENDO = más de 1 día. Nacionales: solo análisis de mercado (nunca el mismo producto). Extranjeras: sí el mismo producto.')),
+          h('p', null, 'Lo que tus tiendas llevan 5 días o más vendiendo. Toca un producto y salen los viables de tu catálogo (máximo 4 proveedores con la misma foto). Nacionales: otro producto para la misma necesidad. Internacionales: también el mismo producto.')),
         ctl.btn), ctl.prog, cont);
     }
 
     // ---- utilidades ----
     const esVenta = (x) => x.estado === 'venta';
+    const esCinco = (x) => esVenta(x) && Number(x.dias) >= DIAS_MIN && x.producto !== SIN_ID;
     function tiempo(x) {
       let t = String(x.horas_o_dias || '').trim();
       if (!t && x.horas != null) t = `${x.horas} h`;
@@ -2959,7 +2962,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     const meter = (caja, ...xs) => { caja.append(...xs.filter((z) => z != null && z !== false)); return caja; };
 
     // ---- botón que lanza un trabajo del motor y recarga al terminar ----
-    function botonTrabajo(clave, ruta, body, texto, trabajando, caja, clase = 'btn btn-primary') {
+    function botonTrabajo(clave, ruta, body, texto, trabajando, caja, clase = 'btn btn-primary', enFila = false) {
       const btn = h('button', { type: 'button', class: clase }, texto);
       const prog = h('div', { class: 'ia-progreso', role: 'status' });
       const k = `${clave}.${body.dia}.${body.i}`;
@@ -2967,12 +2970,12 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const vincular = () => {
         const t = TRAB[k]; if (!t) return;
         btn.disabled = true; oirTrabajo(k, enCurso);
-        t.promesa.then(() => { vaciar(prog); aviso('Listo: ' + texto.toLowerCase() + '.', 'ok'); recargar(); },
+        t.promesa.then(() => { vaciar(prog); if (!enFila) aviso('Listo: ' + texto.toLowerCase() + '.', 'ok'); recargar(); },
           (e) => vaciar(prog, avisoIA(textoIA(e)))).finally(() => { btn.disabled = false; });
       };
       btn.addEventListener('click', () => {
         const otro = Object.keys(TRAB).find((x) => x.startsWith(clave + '.') && x !== k);
-        if (otro) { aviso('Espera: ya hay uno de estos corriendo. Cuando termine, toca este.', 'error'); return; }
+        if (otro && !enFila) { aviso('Espera: ya hay uno de estos corriendo. Cuando termine, toca este.', 'error'); return; }
         correrTrabajo(k, (av) => lanzarTrabajo(k, ruta, av, body)).catch(() => {});
         vincular();
       });
@@ -3041,32 +3044,60 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         x.producto_validado_tienda ? h('p', { class: 'muted' }, `Su producto validado para ese comprador: ${x.producto_validado_tienda}${x.validado_desde ? ` (desde ${x.validado_desde})` : ''}`) : null,
         x.frase_comprador ? h('p', { class: 'frase' }, '«', String(x.frase_comprador), '»') : null);
     }
-    function botonAnalizar(c) {
-      return h('button', { type: 'button', class: 'btn btn-sm btn-primary', title: 'Abre la hoja de análisis del producto', onclick: (e) => { e.stopPropagation(); abrirAnalisis(c.producto_id, { id: c.producto_id, nombre: c.nombre, imagen_url: c.imagen_url }); } }, 'Analizar');
+    // ---- candidatos viables del catálogo (18 dic): se buscan solos al abrir la ventana ----
+    const buscado = (x) => !!(x.mercado && x.mercado.regla === 'foto');
+    const listas = (x) => { const m = x.mercado || {}; return [Array.isArray(m.mismo_producto) ? m.mismo_producto : [], Array.isArray(m.candidatos) ? m.candidatos : []]; };
+    function resumenViables(x) {
+      if (!buscado(x)) return '';
+      const k = listas(x).reduce((a, l) => a + l.length, 0);
+      return k ? ` · ${k} ${k === 1 ? 'viable' : 'viables'}` : ' · sin viables';
     }
-    function bloqueMercado(x, dia, i) {
-      const m = x.mercado; const caja = h('div', { class: 'tm-sec tm-mercado' }, h('h3', null, 'Análisis de mercado'));
-      if (m) {
-        const cands = Array.isArray(m.candidatos) ? m.candidatos : [];
-        meter(caja, 
-          m.necesidad ? h('p', { class: 'frase' }, String(m.necesidad)) : null,
-          Array.isArray(m.buscado_con) && m.buscado_con.length ? h('p', { class: 'muted' }, h('b', null, 'Buscado en nuestro catálogo con: '),
-            m.buscado_con.join(' · ') + (m.por_foto ? ' + foto del anuncio' : '') + (m.encontrados_catalogo != null ? ` (${m.encontrados_catalogo} encontrados, ${cands.length} viables)` : '')) : null,
-          cands.length ? h('div', { class: 'tienda-mercado' }, cands.map((c) => h('div', { class: 'tienda-mcand' },
-            h('div', { class: 'l-foto' }, imagen(c.imagen_url, c.nombre || '')),
-            h('div', null, h('div', null, h('b', null, String(c.nombre || '')), ` · ID ${c.producto_id}`),
-              h('div', { class: 'muted' }, `Costo ${cop(c.costo)} · stock ${num(c.stock)}`,
-                c.proveedores_venden != null ? ` · ${num(c.proveedores_venden)} proveedor(es) lo venden` : ''),
-              c.por_que_cumple ? h('div', null, h('b', null, 'Por qué cumple: '), String(c.por_que_cumple)) : null,
-              h('div', { class: 'card-acc' }, botonAnalizar(c))))))
-            : h('p', { class: 'muted' }, 'Ningún producto del catálogo pasó los filtros para esta necesidad.'),
-          Array.isArray(m.rechazados) && m.rechazados.length ? h('details', null, h('summary', null, `Descartados por filtros (${m.rechazados.length})`),
-            h('ul', null, m.rechazados.map((r) => h('li', null, `${r.nombre || r.producto_id}: ${r.motivo}`)))) : null);
-      } else {
-        meter(caja, h('p', { class: 'muted' }, 'Usa este anuncio como prueba de la necesidad: aparecen aquí los productos de tu catálogo viables para pautar.'));
+    function tarjetaViable(c, x, dia, i) {
+      const analizar = h('button', { type: 'button', class: 'btn btn-sm btn-primary', title: 'Abre la hoja de análisis del producto' }, 'Analizar');
+      analizar.addEventListener('click', async () => {
+        analizar.disabled = true;
+        try { await api('POST', '/api/tiendas/elegir', { body: { dia, i, clave: x.clave, producto_id: c.producto_id } }); } catch (e) { aviso(errorTexto(e), 'error'); }
+        analizar.disabled = false;
+        abrirAnalisis(c.producto_id, { id: c.producto_id, nombre: c.nombre, imagen_url: c.imagen_url });
+      });
+      const pauta = 'https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=CO&media_type=all&search_type=keyword_unordered&q=' + encodeURIComponent(c.nombre_generico || c.nombre || '');
+      return h('div', { class: 'tienda-mcand' },
+        h('div', { class: 'l-foto' }, imagen(c.imagen_url, c.nombre || '')),
+        h('div', null, h('div', null, h('b', null, String(c.nombre || '')), ` · ID ${c.producto_id}`),
+          h('div', { class: 'muted' }, `Costo ${cop(c.costo)} · stock ${num(c.stock)} · `,
+            h('b', null, `${num(c.proveedores)} ${Number(c.proveedores) === 1 ? 'proveedor' : 'proveedores'}`), c.proveedores_exacto === false ? ' (estimado: falta su foto)' : ' con esta foto',
+            c.ya_visto ? ' · ya lo vimos' : ''),
+          c.por_que_cumple ? h('div', null, String(c.por_que_cumple)) : null,
+          h('div', { class: 'card-acc' }, analizar,
+            h('a', { class: 'btn btn-sm', href: pauta, target: '_blank', rel: 'noopener' }, 'Ver si lo pautan'))));
+    }
+    function bloqueViables(x, dia, i) {
+      const caja = h('div', { class: 'tm-sec tm-mercado' }, h('h3', null, 'Viables de tu catálogo'));
+      if (x.producto === SIN_ID) return meter(caja, h('p', { class: 'muted' }, 'Este anuncio no dice qué producto es, así que no se puede buscar.'));
+      const m = x.mercado; const ya = buscado(x);
+      if (ya) {
+        const [mismos, cands] = listas(x);
+        const noMismo = Array.isArray(m.mismo_producto_no) ? m.mismo_producto_no : [];
+        if (x.extranjera) {
+          meter(caja, h('h4', null, 'El mismo producto que se pauta'),
+            mismos.length ? h('div', { class: 'tienda-mercado' }, mismos.map((c) => tarjetaViable(c, x, dia, i)))
+              : noMismo.length ? h('div', null, h('p', null, 'Está en tu catálogo, pero no es viable:'), h('ul', null, noMismo.map((c) => h('li', null, `${c.nombre} · ID ${c.producto_id}: ${c.motivo}`))))
+                : h('p', { class: 'muted' }, m.por_foto ? 'No está en tu catálogo.' : 'No se pudo leer la foto del anuncio para compararla.'),
+            h('h4', null, 'Otros para la misma necesidad'));
+        }
+        meter(caja,
+          cands.length ? h('div', { class: 'tienda-mercado' }, cands.map((c) => tarjetaViable(c, x, dia, i)))
+            : h('p', null, h('b', null, 'No hay viables.'), ` ${num(m.encontrados_catalogo || 0)} revisados en tu catálogo.`),
+          m.necesidad ? h('p', { class: 'muted' }, h('b', null, 'Necesidad: '), String(m.necesidad)) : null,
+          Array.isArray(m.rechazados) && m.rechazados.length ? h('details', null, h('summary', null, `Descartados (${m.rechazados.length})`),
+            h('ul', null, m.rechazados.map((c) => h('li', null, `${c.nombre || c.producto_id}: ${c.motivo}`)))) : null);
       }
-      if (dia) botonTrabajo('tiendas_mercado', '/api/ia/tiendas/mercado', { dia, i }, m ? 'Volver a hacer el análisis de mercado' : 'Usar como análisis de mercado',
-        'Claude lee el anuncio; los productos se buscan en tu catálogo', caja);
+      if (dia) {
+        const auto = !ya && esCinco(x);
+        botonTrabajo('tiendas_viables', '/api/ia/tiendas/viables', { dia, i, clave: x.clave }, ya ? 'Buscar otra vez' : 'Buscar viables', 'Buscando en tu catálogo', caja, ya ? 'btn btn-sm' : 'btn btn-primary', true);
+        const k = `${dia}.${i}`;
+        if (auto && !intentados.has(k)) { intentados.add(k); caja.querySelector(':scope > button').click(); }
+      }
       return caja;
     }
     function urlTienda(nombre) {
@@ -3091,11 +3122,11 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
             h('div', { class: 'tm-links' },
               uT ? h('a', { href: uT, target: '_blank', rel: 'noopener' }, 'Ver los anuncios de la tienda') : null,
               uA ? h('a', { href: uA, target: '_blank', rel: 'noopener' }, 'Ver un anuncio de este producto') : null))),
+        bloqueViables(x, dia, i),
         h('div', { class: 'tm-sec' }, h('h3', null, 'Anuncios activos por día'), historial(x)),
         bloqueComo(x, dia, i),
         esVenta(x) ? null : bloqueHipotesis(x),
-        bloqueExacto(x, dia, i),
-        bloqueMercado(x, dia, i));
+        bloqueExacto(x, dia, i));
     }
     function abrirModal(x, dia, i) {
       sel = { dia, i, clave: x.clave || null };
@@ -3112,11 +3143,17 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     }
 
     // ---- lista ----
-    function fila(x, dia, i) {
+    // 5+ días: una sola lista, primero lo que más anuncios tiene; la tienda va en cada fila
+    function listaCinco(prods, dia) {
+      const xs = prods.map((x, i) => [x, i]).filter(([x]) => esCinco(x))
+        .sort(([a], [b]) => (Number(b.anuncios_activos) || 0) - (Number(a.anuncios_activos) || 0) || Number(b.dias) - Number(a.dias));
+      return h('div', { class: 'tg-lista' }, h('section', { class: 'tg' }, h('div', { class: 'tg-items' }, xs.map(([x, i]) => fila(x, dia, i, true)))));
+    }
+    function fila(x, dia, i, conTienda) {
       const foto = fotoDe(x);
       return h('button', { type: 'button', class: 'tf ' + (esVenta(x) ? 'es-venta' : 'es-testeo'), onclick: () => abrirModal(x, dia, i), 'aria-label': `${x.producto} de ${x.tienda}` },
         h('span', { class: 'tf-foto' }, foto ? imagen(foto, '') : h('span', { class: 'tf-sinfoto', 'aria-hidden': 'true' }, '?')),
-        h('span', { class: 'tf-txt' }, h('span', { class: 'tf-nom' }, String(x.producto || 'Producto')), x.que_es ? h('span', { class: 'tf-que' }, String(x.que_es)) : null),
+        h('span', { class: 'tf-txt' }, h('span', { class: 'tf-nom' }, String(x.producto || 'Producto')), conTienda ? h('span', { class: 'tf-que' }, h('b', null, String(x.tienda || '')), x.extranjera ? ' · internacional' : '', resumenViables(x)) : null, x.que_es ? h('span', { class: 'tf-que' }, String(x.que_es)) : null),
         h('span', { class: 'tf-der' }, pildoraEstado(x), h('span', { class: 'tf-n' }, `${num(x.anuncios_activos)} ${Number(x.anuncios_activos) === 1 ? 'anuncio' : 'anuncios'}`), pildoraVisto(x)));
     }
     function barraAgregar() {
@@ -3147,16 +3184,17 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       if (elegido >= infs.length) elegido = 0;
       const inf = infs[elegido] || null;
       const prods = inf && Array.isArray(inf.productos) ? inf.productos : [];
-      const nT = prods.filter((x) => !esVenta(x)).length; const nV = prods.length - nT;
+      const nT = prods.filter((x) => !esVenta(x)).length; const nV = prods.length - nT; const n5 = prods.filter(esCinco).length;
       const selector = infs.length > 1 ? h('select', { class: 'input input-sm', 'aria-label': 'Día del informe', onchange: (ev) => { elegido = Number(ev.target.value) || 0; pintar(r); } },
         infs.map((x, k) => h('option', { value: String(k), selected: k === elegido }, `${fmtDia(x.dia)} · ${(x.productos || []).length} productos`))) : null;
-      const poner = (k) => { filtro = filtro === k ? '' : k; guardar('tiendas.filtro3', filtro); pintar(r); };
+      const poner = (k) => { filtro = k; pintar(r); };
       const chip = (k, t) => h('button', { type: 'button', class: 'chip' + (filtro === k ? ' on' : ''), 'aria-pressed': String(filtro === k), onclick: () => poner(k) }, t);
       // agrupar por tienda, en el orden de la lista de seguimiento
       const grupos = new Map();
       prods.forEach((x, i) => {
         if (filtro === 'testeo' && esVenta(x)) return;
         if (filtro === 'venta' && !esVenta(x)) return;
+        if (filtro === 'cinco' && !esCinco(x)) return;
         const g = grupos.get(x.tienda) || { tienda: x.tienda, ext: x.extranjera, items: [] };
         g.items.push([x, i]); grupos.set(x.tienda, g);
       });
@@ -3164,13 +3202,14 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const sinNada = inf && Array.isArray(inf.revisadas) ? inf.revisadas.filter((x) => !todasG.has(x.tienda)) : [];
       vaciar(cont,
         inf ? h('div', { class: 'tm-stats' },
+          h('div', { class: 'st-cinco' }, h('b', null, num(n5)), h('small', null, `${DIAS_MIN}+ días vendiendo`)),
           h('div', null, h('b', null, num(prods.length)), h('small', null, 'Total productos')),
           h('div', { class: 'st-testeo' }, h('b', null, num(nT)), h('small', null, 'Testeos')),
           h('div', { class: 'st-venta' }, h('b', null, num(nV)), h('small', null, 'Vendiendo'))) : null,
         h('div', { class: 'res-head' },
-          inf ? h('div', { class: 'chips' }, chip('testeo', `Testeos (${nT})`), chip('venta', `Vendiendo (${nV})`)) : h('div', null, 'Aún no hay análisis de tiendas. Toca «Análisis de tiendas».'),
+          inf ? h('div', { class: 'chips' }, chip('cinco', `${DIAS_MIN}+ días vendiendo (${n5})`), chip('venta', `Vendiendo (${nV})`), chip('testeo', `Testeos (${nT})`), chip('', `Todos (${prods.length})`)) : h('div', null, 'Aún no hay análisis de tiendas. Toca «Análisis de tiendas».'),
           h('div', { class: 'muted' }, inf ? `Revisado el ${fmtFechaHora(inf.hecho || inf.dia)}${inf.fase && inf.fase !== 'listo' ? ' · todavía analizando los testeos…' : ''} ` : '', selector)),
-        grupos.size ? h('div', { class: 'tg-lista' }, [...grupos.values()].map((g) => {
+        filtro === 'cinco' && n5 ? listaCinco(prods, inf.dia) : grupos.size ? h('div', { class: 'tg-lista' }, [...grupos.values()].map((g) => {
           const tot = todasG.get(g.tienda) || { n: 0, a: 0 };
           return h('section', { class: 'tg' },
             h('header', { class: 'tg-cab' }, h('h2', null, String(g.tienda || '—')), g.ext ? h('span', { class: 'pill' }, 'Extranjera') : null,
@@ -3189,9 +3228,10 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       ctrl = new AbortController(); const mi = ctrl;
       if (!ultimo) vaciar(cont, h('div', { class: 'skel', style: { height: '240px', borderRadius: '12px' } }));
       let r;
-      try { r = await api('GET', '/api/tiendas', { signal: mi.signal }); }
+      try { r = await api('GET', '/api/tiendas', { signal: mi.signal, timeout: 60000 }); }
       catch (e) {
-        if (esAbort(e)) return;
+        if (mi.signal.aborted) return;
+        if (esAbort(e)) e = new ApiError('El motor está ocupado y no alcanzó a responder.', 504);
         vaciar(cont, vacio(noExiste(e) ? 'Tu motor aún no tiene la pestaña Tiendas' : 'No se pudo cargar', noExiste(e) ? 'Reinicia el motor (Iniciar.bat) para que cargue la versión nueva.' : errorTexto(e),
           h('button', { type: 'button', class: 'btn', onclick: cargar }, 'Reintentar')));
         return;
