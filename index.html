@@ -7,7 +7,7 @@
 <meta name="description" content="Bitácora: catálogo propio de Dropi Colombia para encontrar productos viables.">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/png" href="assets/logo-mintaka.png">
-<link rel="stylesheet" href="assets/app.css?v=20">
+<link rel="stylesheet" href="assets/app.css?v=21">
 </head>
 <body>
 <header class="top">
@@ -19,14 +19,13 @@
     <nav class="tabs" role="tablist" aria-label="Secciones">
       <a role="tab" href="#inicio" data-tab="inicio">Inicio</a>
       <a role="tab" href="#buscar" data-tab="buscar">Buscador</a>
-      <a role="tab" href="#novedades" data-tab="novedades">Novedades</a>
       <a role="tab" href="#analizados" data-tab="analizados">Analizados</a>
       <a role="tab" href="#testeados" data-tab="testeados">Testeados</a>
       <a role="tab" href="#tiendas" data-tab="tiendas">Tiendas</a>
     </nav>
     <div class="top-actions">
       <button type="button" class="btn btn-ghost btn-sm" id="btn-actualizar" title="Se actualiza solo: catálogo completo 1 vez al día y novedades cada 15 min mientras la USB esté conectada. Este botón fuerza una actualización completa ahora (≈40 min)." hidden>Actualizar catálogo</button>
-      <button type="button" class="btn btn-ghost btn-sm" id="btn-novedades" title="Revisa en Dropi solo los productos nuevos y te los muestra en la pestaña Novedades" hidden>Buscar novedades</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-novedades" title="Revisa en Dropi solo los productos nuevos y te los muestra en Inicio" hidden>Buscar novedades</button>
       <button type="button" class="btn btn-ghost btn-sm" id="btn-pausar" hidden>Pausar</button>
       <button type="button" class="btn btn-ghost btn-sm" id="btn-guia">¿Cómo se usa?</button>
       <button type="button" class="usb" id="usb" data-estado="buscando" title="Estado de tu USB. Toca para ver cómo conectarla."><span class="dot"></span><span id="usb-txt">Buscando USB…</span></button>
@@ -55,8 +54,8 @@
     <ol>
       <li><b>Conecta la USB</b> BITACORA y haz doble clic en <b>Iniciar.bat</b>. Se abre esta página con tus productos.</li>
       <li>El catálogo <b>se actualiza solo</b>: completo 1 vez al día y novedades cada 15 min mientras la USB esté conectada. <b>“Actualizar catálogo”</b> fuerza una actualización completa ahora (≈40 min, ves la barra de avance). Mientras tanto puedes buscar con la data anterior.</li>
-      <li>En <b>Inicio</b> ves <b>todos</b> los productos con <b>movimiento de stock</b> (se están vendiendo; tú pones los filtros y <b>“Análisis de mercado con estos productos”</b> busca otro producto que cumpla la misma necesidad) y los viables por <b>biblioteca de anuncios</b>. El botón <b>“Análisis de mercado”</b> pone a Claude a revisar la biblioteca de anuncios y tu catálogo (tarda de 5 a 15 min) y deja ahí los productos con su análisis.</li>
-      <li>En <b>Novedades</b> ves los productos <b>nuevos de verdad</b> en Dropi (no fichas resubidas ni el mismo producto con otro proveedor) y los que <b>volvieron a tener stock</b>.</li>
+      <li>En <b>Inicio</b> ves <b>todos</b> los productos con <b>movimiento de stock</b> (se están vendiendo); abre la ficha del que te interese y ahí salen los <b>productos viables de testeo</b> para esa necesidad, con máximo 4 proveedores, y los viables por <b>biblioteca de anuncios</b>. El botón <b>“Análisis de mercado”</b> pone a Claude a revisar la biblioteca de anuncios y tu catálogo (tarda de 5 a 15 min) y deja ahí los productos con su análisis.</li>
+      <li>En <b>Inicio → Novedades</b> ves los productos <b>nuevos de verdad</b> en Dropi (no fichas resubidas ni el mismo producto con otro proveedor) y los que <b>volvieron a tener stock</b>.</li>
       <li>En el <b>Buscador</b> busca por nombre (aunque esté mal escrito), por ID o <b>por foto</b> (sube, arrastra o pega una imagen con Ctrl+V). Tus filtros quedan guardados; “Restablecer” los devuelve a los de la mentoría.</li>
       <li>En cada producto toca <b>Análisis</b>: llenas la hoja de Leo (o la llena <b>Analizar con Claude</b>), generas los <b>5 ángulos de venta</b> (⟳ cambia uno solo) y abres la <b>calculadora</b> (botón naranja abajo a la derecha).</li>
       <li>Si el producto pasa, toca <b>TESTEO</b>. En <b>Testeados</b> ves lo que de verdad testeaste con tus campañas de Meta Ads: <b>Vendió</b> (compras), <b>Pagos iniciados</b> y gasto; “Actualizar métricas de Meta Ads” las trae de nuevo. En <b>Analizados</b> están los productos que analizaste tú.</li>
@@ -104,7 +103,6 @@
 
   <section class="view" id="view-inicio" hidden></section>
   <section class="view" id="view-buscar" hidden></section>
-  <section class="view" id="view-novedades" hidden></section>
   <section class="view" id="view-analizados" hidden></section>
   <section class="view" id="view-testeados" hidden></section>
   <section class="view" id="view-tiendas" hidden></section>
@@ -137,6 +135,6 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="drop-overlay" id="drop-overlay" hidden><div>Suelta la foto para buscar productos parecidos</div></div>
 
-<script src="assets/app.js?v=20"></script>
+<script src="assets/app.js?v=21"></script>
 </body>
 </html>
