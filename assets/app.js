@@ -1675,13 +1675,16 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   }
   function listaAnunciantes(lista) {
     if (!Array.isArray(lista) || !lista.length) return null;
-    return h('details', { class: 'lista-det' }, h('summary', null, `${num(lista.length)} anunciantes encontrados`),
+    const nDud = lista.filter((a) => a.coincide === 'dudoso').length; // 18 dic: los dudosos se listan pero no cuentan
+    return h('details', { class: 'lista-det' }, h('summary', null, `${num(lista.length - nDud)} anunciantes encontrados${nDud ? ` · ${num(nDud)} ${nDud === 1 ? 'dudoso' : 'dudosos'} (no cuentan)` : ''}`),
       h('ul', null, lista.map((a) => {
         const u = urlSegura(a.url);
         const wa = /whats|wa\.me|mensaje/i.test(String(a.destino || ''));
-        return h('li', null,
+        return h('li', { class: a.coincide === 'dudoso' ? 'dudoso' : null },
           h('div', { class: 'lp-top' }, u ? h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, String(a.nombre || u)) : h('b', null, String(a.nombre || 'Anunciante')),
-            ' ', h('span', { class: 'tag-dest' + (wa ? ' wa' : '') }, wa ? [ICONO_WA(), ' WhatsApp'] : 'Landing')),
+            ' ', h('span', { class: 'tag-dest' + (wa ? ' wa' : '') }, wa ? [ICONO_WA(), ' WhatsApp'] : 'Landing'),
+            a.coincide === 'dudoso' ? h('span', { class: 'tag-dudoso', title: 'El texto del anuncio no confirma que sea el mismo producto' }, 'dudoso') : null),
+          a.texto_anuncio ? h('div', { class: 'muted' }, `«${a.texto_anuncio}»`) : null,
           a.desde ? h('div', { class: 'muted' }, `Anuncia desde ${fmtDia(a.desde)}`) : null);
       })));
   }
@@ -2271,7 +2274,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     return `${base} · ${m ? `${m} min ` : ''}${s} s${pct != null ? ` · ${Math.round(pct)} %` : ''}${det ? ` · ${det}` : ''}`;
   }
   // Botón + línea de progreso enlazados a un trabajo (sobreviven a que la vista se vuelva a pintar).
-  function controlTrabajo({ clave, ruta, texto, trabajando, alTerminar }) {
+  function controlTrabajo({ clave, ruta, texto, trabajando, alTerminar, cuerpo }) {
     const prog = h('div', { class: 'ia-progreso', role: 'status' });
     const btn = h('button', { type: 'button', class: 'btn btn-primary' }, texto);
     const enCurso = (a) => { btn.disabled = true; vaciar(prog, h('span', { class: 'spin', 'aria-hidden': 'true' }), textoAvance(a, trabajando)); };
@@ -2281,7 +2284,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       t.promesa.then(() => vaciar(prog), (e) => vaciar(prog, avisoIA(textoIA(e)))).finally(() => { btn.disabled = false; });
     };
     const iniciar = (retomar) => {
-      correrTrabajo(clave, (av) => (retomar ? seguirTrabajo(clave, retomar.id, av) : lanzarTrabajo(clave, ruta, av)))
+      correrTrabajo(clave, (av) => (retomar ? seguirTrabajo(clave, retomar.id, av) : lanzarTrabajo(clave, ruta, av, cuerpo ? cuerpo() : undefined)))
         .then((r) => alTerminar(r)).catch(() => { /* el error se muestra en la línea de progreso */ });
       vincular();
     };
@@ -2407,7 +2410,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       cont = h('div'); revCont = h('section', { class: 'nov-revisar' });
       root.append(
         h('div', { class: 'view-head' },
-          h('div', null, h('h1', null, 'Novedades'), h('p', null, 'Se revisan solas cada 15 min mientras la USB está conectada. Con los filtros de la mentoría: stock ≥ 90, sin Sex Shop, ≤ 4 proveedores por foto.')),
+          h('div', null, h('h1', null, 'Novedades'), h('p', null, 'Se revisan solas cada 15 min mientras la USB está conectada. Con los filtros de la mentoría: stock ≥ 90, sin Sex Shop, ≤ 4 proveedores por foto. No se muestran perfumes, joyería, juguetes ni humidificadores (sí lo de bebé o niño que resuelve una necesidad).')),
           h('button', { type: 'button', class: 'btn btn-sm', title: 'Revisa en Dropi solo lo nuevo ahora mismo', onclick: buscarNovedades }, 'Buscar novedades ahora')),
         h('div', { class: 'nov-barra' }, chips, selDias), expl, revCont, cont);
       marcar();
@@ -2580,7 +2583,8 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       ctrl = new AbortController(); const mi = ctrl;
       pintarPanel(null);
       const esq = () => h('div', { class: 'grid grid-5' }, Array.from({ length: 5 }, () => h('div', { class: 'skel skel-card' })));
-      vaciar(bMov, h('h2', null, 'Viables por movimiento de stock'), esq());
+      if (!mRes) montarMov();
+      cargarMov();
       vaciar(bAn, h('h2', null, 'Viables por biblioteca de anuncios'), esq());
       pintarMercado(mi.signal);
       pintarNovedades(mi.signal);
@@ -2588,13 +2592,12 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       try { d = await api('GET', '/api/inicio', { signal: mi.signal }); }
       catch (e) {
         if (esAbort(e)) return;
-        if (noExiste(e)) { try { d = await respaldo(mi.signal); } catch (e2) { if (!esAbort(e2)) vaciar(bMov, vacio('No se pudo cargar el inicio', errorTexto(e2))); return; } }
-        else { vaciar(bMov, vacio('No se pudo cargar el inicio', errorTexto(e), h('button', { type: 'button', class: 'btn', onclick: cargar }, 'Reintentar'))); vaciar(bAn); return; }
+        if (noExiste(e)) { try { d = await respaldo(mi.signal); } catch (e2) { if (!esAbort(e2)) vaciar(bAn, vacio('No se pudo cargar el inicio', errorTexto(e2))); return; } }
+        else { vaciar(bAn, vacio('No se pudo cargar el inicio', errorTexto(e), h('button', { type: 'button', class: 'btn', onclick: cargar }, 'Reintentar'))); return; }
       }
       if (mi.signal.aborted) return;
       d = d && typeof d === 'object' ? d : {};
       pintarPanel(d);
-      pintarMov(d.movimiento || {});
       pintarAn(d.anuncios || {});
     }
     function pintarPanel(d) {
@@ -2734,18 +2737,76 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         linea.textContent = noExiste(e) ? 'Novedades: aún no disponible en tu motor.' : (errorTexto(e) || '');
       }
     }
-    function pintarMov(m) {
-      const items = itemsDe(m).slice(0, 5);
-      const faltan = n(m.dias_faltan);
+    // ---- 18 dic: TODO lo que tiene movimiento de stock (no 5), con filtros y análisis de mercado sobre esa lista ----
+    const MOV_DEF = { dias_min: 5, prov_max: 4, unid_min: '', costo_min: '', costo_max: '', stock_min: '', cat: '', orden: 'unidades', sin_categorias: '' };
+    let mf = { ...MOV_DEF, ...leer('mov.filtros', {}) };
+    let mPag = 0; let mRes = null; let mAnalisis = null; let mInfo = null;
+    const cambiarMov = debounce(() => { guardar('mov.filtros', mf); mPag = 0; cargarMov(); }, 350);
+    function montarMov() {
+      const inp = (k, props = {}) => h('input', { class: 'input', type: 'number', min: '0', inputmode: 'numeric', value: mf[k], oninput: (e) => { mf[k] = e.target.value === '' ? '' : Number(e.target.value); cambiarMov(); }, ...props });
+      const cat = selectCategorias(mf.cat);
+      cat.addEventListener('change', () => { mf.cat = cat.value; cat.dataset.valor = cat.value; cambiarMov(); });
+      const ctl = controlTrabajo({
+        clave: 'movimiento', ruta: '/api/ia/movimiento', texto: 'Análisis de mercado con estos productos', cuerpo: () => ({ filtros: { ...mf } }),
+        trabajando: 'Claude usa esta lista como mercado y busca OTROS productos de tu catálogo (tarda varios minutos; puedes seguir usando la bitácora)',
+        alTerminar: () => { aviso('Listo: arriba de la lista quedaron los productos encontrados.', 'ok'); if (S.vistas.analizados) S.vistas.analizados.sucia = true; mPag = 0; cargarMov(); },
+      });
+      ctl.btn.classList.add('btn-mercado');
+      const caja = h('div'); mAnalisis = h('div'); mInfo = h('p', { class: 'muted inicio-sub' });
       vaciar(bMov,
-        h('div', { class: 'inicio-head' }, h('h2', null, 'Viables por movimiento de stock'),
-          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => Buscador.buscarTexto('', { dias_bajando_min: '5', orden: 'mov' }) }, 'Ver más en el Buscador')),
-        h('p', { class: 'muted inicio-sub' }, m.criterio ? String(m.criterio) : 'Stock ≥ 90 · sin Sex Shop · ≤ 4 proveedores por foto · el stock bajó al menos 5 de los últimos 7 días. Ordenados por unidades vendidas.'),
-        m.listo === false ? h('div', { class: 'aviso-suave' }, faltan != null && faltan > 0
-          ? `Preliminar: faltan ${num(faltan)} ${faltan === 1 ? 'día' : 'días'} de historial para confirmar el movimiento sostenido. Por ahora ves los que más unidades bajaron.`
-          : 'Preliminar: aún no hay 5 días de historial. Por ahora ves los que más unidades bajaron.') : null,
-        items.length ? h('div', { class: 'grid grid-5' }, items.map((it, i) => tarjetaInicio(it, i + 1, m.listo === false, true)))
-          : vacio('Aún no hay productos con movimiento', 'Conecta la USB todos los días: el movimiento se mide comparando el stock de cada día.'));
+        h('div', { class: 'inicio-head' }, h('h2', null, 'Viables por movimiento de stock'), ctl.btn),
+        ctl.prog,
+        h('p', { class: 'muted inicio-sub' }, 'Todos los productos de tu catálogo a los que les baja el stock varios días seguidos: se están vendiendo. No son para copiarlos: son tu análisis de mercado. Filtra y toca el botón para encontrar otro producto que cumpla la misma necesidad.'),
+        h('div', { class: 'mov-filtros' },
+          campo('Días seguidos ≥', inp('dias_min', { min: '1', max: '30' })), campo('Proveedores ≤', inp('prov_max', { min: '1', placeholder: 'Todos' })),
+          campo('Unidades vendidas ≥', inp('unid_min', { placeholder: '0' })), campo('Costo desde', inp('costo_min', { placeholder: '$' })),
+          campo('Costo hasta', inp('costo_max', { placeholder: '$' })), campo('Stock mínimo', inp('stock_min', { placeholder: 'Todos' })),
+          campo('Categoría', cat),
+          campo('Ordenar por', selectDe([['unidades', 'Más unidades vendidas'], ['dias', 'Más días seguidos'], ['costo_asc', 'Menor costo'], ['costo_desc', 'Mayor costo']], mf.orden, { onchange: (e) => { mf.orden = e.target.value; cambiarMov(); } })),
+          h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: String(mf.sin_categorias) === '1', onchange: (e) => { mf.sin_categorias = e.target.checked ? '1' : ''; cambiarMov(); } }), h('span', null, 'Ocultar perfumes, joyería, juguetes y humidificadores')),
+          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { mf = { ...MOV_DEF }; guardar('mov.filtros', mf); mPag = 0; montarMov(); cargarMov(); } }, 'Restablecer')),
+        mAnalisis, mInfo, caja);
+      mRes = crearResultados(caja);
+    }
+    function tarjetaMov(p) {
+      const d = n(p.dias_seguidos) || 0;
+      return tarjeta(p, { nota: `${num(d)} ${d === 1 ? 'día seguido' : 'días seguidos'} vendiendo · ${num(p.unidades)} unidades`, extra: bloqueStock(p.id, true, p.costo) });
+    }
+    function cargarMov() {
+      if (!mRes) return;
+      return mRes({
+        titulo: 'productos con movimiento de stock', pagina: mPag, tarjetaDe: tarjetaMov,
+        consulta: async (signal) => {
+          const q = { ...mf, prov_max: mf.prov_max === '' ? 9999 : mf.prov_max, dias_min: mf.dias_min === '' ? 1 : mf.dias_min };
+          const r = await api('GET', '/api/movimiento', { query: { ...q, pagina: mPag, por: POR_PAGINA }, signal, timeout: 60000 });
+          mInfo.textContent = [n(r.ocultos_exagerados) ? `No se muestran ${num(r.ocultos_exagerados)} con un día de bajada exagerada frente a los demás (los mueve el proveedor)` : '',
+            n(r.dias_historial) != null ? `historial: ${num(r.dias_historial)} días completos` : ''].filter(Boolean).join(' · ');
+          if (mPag === 0) pintarMovAnalisis(r.analisis);
+          return r;
+        },
+        ir: (i) => { mPag = i; const y = mInfo.getBoundingClientRect().top + window.scrollY - 150; Promise.resolve(cargarMov()).then(() => window.scrollTo({ top: y, behavior: 'smooth' })); },
+        vacioEl: vacio('Ningún producto cumple esos filtros', 'Baja los días seguidos o quita algún filtro.'),
+      });
+    }
+    function pintarMovAnalisis(a) {
+      const necs = a && Array.isArray(a.necesidades) ? a.necesidades : [];
+      if (!a) { vaciar(mAnalisis); return; }
+      const dato = (t, v) => (v ? h('p', { class: 'nec-dato' }, h('b', null, t + ': '), String(v)) : null);
+      const rech = Array.isArray(a.rechazados) ? a.rechazados : [];
+      vaciar(mAnalisis, h('details', { class: 'mov-analisis', open: true },
+        h('summary', null, `Productos encontrados con este mercado · ${fmtFechaHora(a.hecho)}`),
+        h('p', { class: 'muted inicio-sub' }, `Claude leyó ${num(a.leidos)} productos con movimiento.`, n(a.leidos) < n(a.total_lista) ? ` (de ${num(a.total_lista)}; usa los filtros para acotar)` : '', ' Los de abajo cumplen la misma necesidad, tienen máximo 4 proveedores y stock de 90 o más.'),
+        a.pauta_error ? h('div', { class: 'aviso-suave' }, 'No se pudo revisar si alguien los pauta: revísalo con ⟳ competidores en cada producto.') : null,
+        necs.length ? necs.map((nc, i) => {
+          const ev = Array.isArray(nc.evidencia) ? nc.evidencia : []; const cands = Array.isArray(nc.candidatos) ? nc.candidatos : [];
+          return h('div', { class: 'necesidad' },
+            h('h3', null, `${i + 1}. ${nc.necesidad || 'Necesidad'}`),
+            h('div', { class: 'nec-prueba' }, dato('Quién compra', nc.quien_compra), dato('Qué dolor resuelve', nc.dolor), dato('Por qué se vende', nc.por_que_se_vende),
+              ev.length ? h('p', { class: 'nec-dato muted' }, 'Prueba: ', ev.map((e, j) => [j ? ' · ' : '', h('a', { href: '#', onclick: (x) => { x.preventDefault(); abrirAnalisis(e.id, e); } }, String(e.nombre || e.id)), ` (${num(e.unidades)} u. en ${num(e.dias_seguidos)} días)`])) : null),
+            cands.length ? h('div', { class: 'grid grid-5' }, cands.map((it, j) => tarjetaInicio({ ...it, nota: [it.por_que_cumple ? `Por qué cumple: ${it.por_que_cumple}` : '', it.pauta_revisada ? 'No encontramos tiendas pautándolo a landing.' : 'Falta revisar si alguien lo pauta.'].filter(Boolean).join(' · ') }, j + 1, false)))
+              : h('p', { class: 'muted' }, 'Ningún producto del catálogo pasó los filtros para esta necesidad.'));
+        }) : h('p', { class: 'muted' }, 'No salió ninguna necesidad clara con esos filtros.'),
+        rech.length ? h('details', { class: 'lista-det' }, h('summary', null, `${num(rech.length)} descartados`), h('ul', null, rech.map((x) => h('li', null, `${x.nombre || x.producto_id}: ${x.motivo}`)))) : null));
     }
     function pintarAn(a) {
       const items = itemsDe(a).slice(0, 5);
