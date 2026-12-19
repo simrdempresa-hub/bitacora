@@ -2281,9 +2281,11 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   function controlTrabajo({ clave, ruta, texto, trabajando, alTerminar, cuerpo }) {
     const prog = h('div', { class: 'ia-progreso', role: 'status' });
     const btn = h('button', { type: 'button', class: 'btn btn-primary' }, texto);
-    const enCurso = (a) => { btn.disabled = true; vaciar(prog, h('span', { class: 'spin', 'aria-hidden': 'true' }), textoAvance(a, trabajando)); };
-    const vincular = () => {
+    const enCurso = (a) => { btn.disabled = true; vaciar(prog, h('span', { class: 'spin', 'aria-hidden': 'true' }), textoAvance(a, textoPropio || trabajando)); };
+    let textoPropio = null;
+    const vincular = (txt) => {
       const t = TRAB[clave]; if (!t) return;
+      textoPropio = txt || null;
       btn.disabled = true; oirTrabajo(clave, enCurso);
       t.promesa.then(() => vaciar(prog), (e) => vaciar(prog, avisoIA(textoIA(e)))).finally(() => { btn.disabled = false; });
     };
@@ -2295,7 +2297,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     btn.addEventListener('click', () => iniciar(null));
     if (TRAB[clave]) vincular();
     else { const pend = trabajoPendiente(clave); if (pend) iniciar(pend); }
-    return { btn, prog };
+    return { btn, prog, vincular };
   }
 
   // ---- 18 dic: ficha de un producto con movimiento → otros productos para esa necesidad, máximo 4 proveedores ----
@@ -2903,6 +2905,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   // Método: .claude/skills/cazar-productos/tests-de-tiendas.md
   const Tiendas = (() => {
     let cont = null; let ctl = null; let ctrl = null; let elegido = 0; let ultimo = null;
+    let panel = null; let btnMas = null; let verLista = false; // «+» del encabezado y lista de tiendas abierta
     const DIAS_MIN = 5;
     let filtro = 'cinco'; // 'cinco' = 5+ días vendiendo (siempre se entra aquí) · 'venta' · 'testeo' · '' = todos
     const intentados = new Set(); // búsquedas automáticas que ya se lanzaron en esta visita
@@ -2923,11 +2926,27 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         trabajando: 'Claude recorre la Biblioteca de anuncios de TODAS tus tiendas (en tandas) y luego analiza los testeos (puede tardar 1-2 h; la lista aparece apenas termina el inventario: recarga la pestaña)',
         alTerminar: () => { aviso('Listo el análisis de tiendas.', 'ok'); elegido = 0; recargar(); },
       });
+      panel = h('div', { class: 'tiendas-panel', id: 'tiendas-panel', hidden: true }, barraAgregar());
+      btnMas = h('button', { type: 'button', class: 'btn btn-mas', title: 'Agregar tienda', 'aria-label': 'Agregar tienda', 'aria-expanded': 'false', 'aria-controls': 'tiendas-panel', onclick: () => abrirPanel(panel.hidden) }, '+');
       root.append(h('div', { class: 'view-head' },
         h('div', null, h('h1', null, 'Tiendas'),
           h('p', null, 'Lo que tus tiendas llevan 5 días o más vendiendo. Toca un producto y salen los viables de tu catálogo (máximo 4 proveedores con la misma foto). Nacionales: otro producto para la misma necesidad. Internacionales: también el mismo producto.')),
-        ctl.btn), ctl.prog, cont);
+        h('div', { class: 'tiendas-acc' }, btnMas, ctl.btn)), panel, ctl.prog, cont);
     }
+    function abrirPanel(si) {
+      panel.hidden = !si; btnMas.setAttribute('aria-expanded', String(si)); btnMas.classList.toggle('on', si);
+      if (si) panel.querySelector('input').focus();
+    }
+    // 19 dic: el mismo análisis, solo para una tienda (la recién agregada). Comparte la línea de progreso del general.
+    function analizarUna(nombre) {
+      if (TRAB.tiendas) { aviso('Ya hay un análisis de tiendas corriendo. Cuando termine, toca «Analizar» en esa tienda.', 'error'); return; }
+      correrTrabajo('tiendas', async (av) => {
+        try { return await lanzarTrabajo('tiendas', '/api/ia/tiendas/una', av, { tienda: nombre }); }
+        catch (e) { if (noExiste(e)) throw new ApiError('La tienda quedó guardada. Para analizarla sola hay que reiniciar el motor; si no, entra en el próximo «Análisis de tiendas».', 409); throw e; }
+      }).then(() => { aviso(`Listo el análisis de ${nombre}.`, 'ok'); elegido = 0; recargar(); }).catch(() => { /* sale en la línea de progreso */ });
+      ctl.vincular(`Analizando ${nombre}`);
+    }
+    const enlaceTienda = (nombre) => { const u = urlTienda(nombre); return u ? h('a', { href: u, target: '_blank', rel: 'noopener', title: 'Ver su biblioteca de anuncios' }, String(nombre)) : String(nombre || '—'); };
 
     // ---- utilidades ----
     const esVenta = (x) => x.estado === 'venta';
@@ -3113,7 +3132,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           h('div', null,
             h('div', { class: 'pills' }, pildoraEstado(x), pildoraVisto(x), h('span', { class: 'pill' }, x.extranjera ? 'Extranjera' : 'Nacional')),
             h('h2', null, String(x.producto || 'Producto')),
-            h('div', { class: 'tienda-de' }, h('b', null, 'Tienda: '), String(x.tienda || '—')),
+            h('div', { class: 'tienda-de' }, h('b', null, 'Tienda: '), enlaceTienda(x.tienda)),
             x.que_es ? h('p', null, String(x.que_es)) : null,
             h('div', { class: 'tm-datos' },
               h('div', null, h('small', null, 'Se pauta desde'), h('b', null, x.desde ? fechaCorta(x.desde) : '—')),
@@ -3157,25 +3176,41 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         h('span', { class: 'tf-der' }, pildoraEstado(x), h('span', { class: 'tf-n' }, `${num(x.anuncios_activos)} ${Number(x.anuncios_activos) === 1 ? 'anuncio' : 'anuncios'}`), pildoraVisto(x)));
     }
     function barraAgregar() {
-      const url = h('input', { class: 'input', type: 'url', placeholder: 'Link de la tienda o de su biblioteca de anuncios', 'aria-label': 'Link de la tienda' });
-      const nom = h('input', { class: 'input', placeholder: 'Nombre (opcional)', 'aria-label': 'Nombre de la tienda' });
+      const nom = h('input', { class: 'input', maxlength: '120', placeholder: 'Nombre de la tienda', 'aria-label': 'Nombre de la tienda' });
+      const url = h('input', { class: 'input', inputmode: 'url', placeholder: 'Link (tienda.com o su biblioteca)', 'aria-label': 'Link de la tienda' });
       const pais = h('select', { class: 'input', 'aria-label': 'Nacional o extranjera' }, h('option', { value: 'n' }, 'Nacional'), h('option', { value: 'e' }, 'Extranjera'));
       const msg = h('div', { class: 'muted', role: 'status' });
-      const btn = h('button', { type: 'button', class: 'btn' }, '+ Agregar tienda');
-      btn.addEventListener('click', async () => {
-        const u = url.value.trim();
-        if (!/^https?:\/\//i.test(u)) { vaciar(msg, h('span', { class: 'malo' }, 'Pega un link que empiece por https://')); url.focus(); return; }
+      const btn = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Agregar');
+      const mal = (campo, t) => { vaciar(msg, h('span', { class: 'malo' }, t)); campo.focus(); };
+      const enviar = async (ev) => {
+        ev.preventDefault();
+        if (btn.disabled) return;
+        let u = url.value.trim();
+        if (!nom.value.trim()) return mal(nom, 'Escribe el nombre de la tienda.');
+        if (!u) return mal(url, 'Pega el link de la tienda.');
+        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
         btn.disabled = true; vaciar(msg, 'Guardando en tu bóveda…');
         try {
           const r = await api('POST', '/api/tiendas/agregar', { body: { url: u, nombre: nom.value.trim(), extranjera: pais.value === 'e' } });
-          url.value = ''; nom.value = '';
-          vaciar(msg, `✓ ${r.tienda} quedó en seguimiento${r.extranjera ? ' (extranjera)' : ''}. Entra en el próximo «Análisis de tiendas».`);
-          if (ultimo) { ultimo.tiendas = r.tiendas || ultimo.tiendas; }
+          url.value = ''; nom.value = ''; vaciar(msg);
+          verLista = true;
+          if (ultimo) { ultimo.tiendas = r.tiendas || ultimo.tiendas; pintar(ultimo); }
+          abrirPanel(false);
+          aviso(`${r.tienda} quedó en seguimiento.`, 'ok');
+          analizarUna(String(r.tienda));
         } catch (e) { vaciar(msg, h('span', { class: 'malo' }, errorTexto(e))); }
         finally { btn.disabled = false; }
-      });
-      url.addEventListener('input', () => vaciar(msg));
-      return h('div', { class: 'tiendas-agregar' }, url, nom, pais, btn, msg);
+      };
+      [nom, url].forEach((x) => x.addEventListener('input', () => vaciar(msg)));
+      return h('form', { class: 'tiendas-agregar', novalidate: true, onsubmit: enviar }, nom, url, pais, btn, msg);
+    }
+    function listaTiendas(tiendas, inf) {
+      const con = new Set(((inf && inf.revisadas) || []).map((x) => x.tienda));
+      return h('details', { class: 'tiendas-sec tiendas-lista', open: verLista, ontoggle: (ev) => { verLista = ev.target.open; } },
+        h('summary', null, `Tus tiendas en seguimiento (${tiendas.length}) · toca una para ver su biblioteca de anuncios`),
+        h('ul', null, tiendas.map((x) => h('li', null, enlaceTienda(x.tienda), x.internacional ? h('span', { class: 'pill' }, 'Extranjera') : null,
+          x.nota ? h('span', { class: 'muted' }, ` · ${x.nota}`) : null,
+          con.has(x.tienda) ? null : [' ', h('button', { type: 'button', class: 'btn btn-sm', onclick: () => analizarUna(x.tienda) }, 'Analizar')]))));
     }
     function pintar(r) {
       ultimo = r;
@@ -3206,21 +3241,19 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           h('div', null, h('b', null, num(prods.length)), h('small', null, 'Total productos')),
           h('div', { class: 'st-testeo' }, h('b', null, num(nT)), h('small', null, 'Testeos')),
           h('div', { class: 'st-venta' }, h('b', null, num(nV)), h('small', null, 'Vendiendo'))) : null,
+        listaTiendas(tiendas, inf),
         h('div', { class: 'res-head' },
           inf ? h('div', { class: 'chips' }, chip('cinco', `${DIAS_MIN}+ días vendiendo (${n5})`), chip('venta', `Vendiendo (${nV})`), chip('testeo', `Testeos (${nT})`), chip('', `Todos (${prods.length})`)) : h('div', null, 'Aún no hay análisis de tiendas. Toca «Análisis de tiendas».'),
           h('div', { class: 'muted' }, inf ? `Revisado el ${fmtFechaHora(inf.hecho || inf.dia)}${inf.fase && inf.fase !== 'listo' ? ' · todavía analizando los testeos…' : ''} ` : '', selector)),
         filtro === 'cinco' && n5 ? listaCinco(prods, inf.dia) : grupos.size ? h('div', { class: 'tg-lista' }, [...grupos.values()].map((g) => {
           const tot = todasG.get(g.tienda) || { n: 0, a: 0 };
           return h('section', { class: 'tg' },
-            h('header', { class: 'tg-cab' }, h('h2', null, String(g.tienda || '—')), g.ext ? h('span', { class: 'pill' }, 'Extranjera') : null,
+            h('header', { class: 'tg-cab' }, h('h2', null, enlaceTienda(g.tienda)), g.ext ? h('span', { class: 'pill' }, 'Extranjera') : null,
               h('span', { class: 'muted' }, `${num(tot.a)} anuncios · ${num(tot.n)} ${tot.n === 1 ? 'producto' : 'productos'}`)),
             h('div', { class: 'tg-items' }, g.items.map(([x, i]) => fila(x, inf.dia, i))));
         })) : inf ? vacio('Nada en este filtro', 'Quita el filtro o vuelve a correr el análisis.') : null,
         sinNada.length ? h('p', { class: 'muted tiendas-sec' }, h('b', null, 'Sin productos en este informe: '),
-          sinNada.map((x) => `${x.tienda}${x.nota ? ` (${x.nota})` : ''}`).join(' · ')) : null,
-        h('details', { class: 'tiendas-sec' }, h('summary', null, `Tus tiendas en seguimiento (${tiendas.length}) · agregar tienda`),
-          barraAgregar(),
-          h('ul', null, tiendas.map((x) => { const u = urlSegura(x.url); return h('li', null, u ? h('a', { href: u, target: '_blank', rel: 'noopener' }, x.tienda) : x.tienda, x.internacional ? h('span', { class: 'pill' }, 'Extranjera') : null, x.nota ? h('span', { class: 'muted' }, ` · ${x.nota}`) : null); }))));
+          sinNada.map((x, k) => [k ? ' · ' : '', enlaceTienda(x.tienda), x.nota ? ` (${x.nota})` : ''])) : null);
       refrescarModal(inf);
     }
     async function cargar() {
