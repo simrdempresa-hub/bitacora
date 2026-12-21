@@ -131,43 +131,6 @@
     const dd = Math.round(hh / 24); return dd === 1 ? 'hace 1 día' : `hace ${dd} días`;
   }
 
-  // ---- Fecha de creación en Dropi (21 dic 2026): en TODAS las fichas ----
-  // El motor la calcula por el ID (creacion.py). Si la ficha no la trae, se pide en tanda a /api/creados.
-  const _creados = new Map();      // id -> {creado, creado_antes} | null (sin dato)
-  const _creadoEspera = new Map(); // id -> [elementos]
-  const _creadoPedir = debounce(async () => {
-    const ids = [..._creadoEspera.keys()];
-    if (!ids.length) return;
-    for (let i = 0; i < ids.length; i += 300) {
-      const tanda = ids.slice(i, i + 300);
-      let r = null;
-      try { r = await api('GET', '/api/creados', { query: { ids: tanda.join(',') }, timeout: 20000 }); } catch { r = null; }
-      for (const id of tanda) {
-        const x = r && r[id] && r[id].creado ? r[id] : null;
-        _creados.set(id, x);
-        for (const el of _creadoEspera.get(id) || []) pintarCreado(el, x);
-        _creadoEspera.delete(id);
-      }
-    }
-  }, 60);
-  function pintarCreado(el, x) {
-    if (!x || !x.creado) { el.hidden = true; return; }
-    el.hidden = false;
-    el.textContent = `Creado en Dropi: ${x.creado_antes ? 'antes del ' : ''}${fmtDia(String(x.creado).slice(0, 10))}`;
-  }
-  function fechaCreado(id, p, props = {}) {
-    const el = h('div', { class: 'f-creado', title: 'Fecha en que se creó la ficha en Dropi (calculada por el ID del producto)', ...props });
-    const k = id == null ? '' : String(id);
-    if (!/^\d+$/.test(k)) { el.hidden = true; return el; }
-    if (p && p.creado) { pintarCreado(el, p); return el; }
-    if (_creados.has(k)) { pintarCreado(el, _creados.get(k)); return el; }
-    el.textContent = 'Creado en Dropi: …';
-    if (!_creadoEspera.has(k)) _creadoEspera.set(k, []);
-    _creadoEspera.get(k).push(el);
-    _creadoPedir();
-    return el;
-  }
-
   // ---- Toasts ----
   function aviso(msg, tipo = '') {
     const t = h('div', { class: 'toast ' + tipo, role: 'status' }, msg);
@@ -480,7 +443,6 @@
       h('div', { class: 'insignia' }, insignia(p.insignia))),
     h('div', { class: 'card-body' },
       h('h3', { class: 'card-title', title: p.nombre || '' }, p.nombre || `Producto ${p.id}`),
-      fechaCreado(p.id, p),
       n(p.iguales) > 0 ? h('div', { class: 'muted', style: { fontSize: '12px' }, title: 'Publicaciones con el mismo nombre, costo y sugerido (otro ID de proveedor). Se muestran como una sola tarjeta.' }, `+${num(p.iguales)} ${n(p.iguales) === 1 ? 'publicación idéntica' : 'publicaciones idénticas'}`) : null,
       opc.nota ? h('div', { class: 'nota' }, opc.nota) : null,
       opc.extra || null,
@@ -505,7 +467,6 @@
       imagen(p.imagen_url, p.nombre),
       h('div', null, h('div', { class: 'n', title: p.nombre || '' }, p.nombre || `Producto ${p.id}`),
         h('div', null, h('b', null, cop(p.costo)), ' · stock ', num(p.stock)),
-        fechaCreado(p.id, p),
         extra ? h('div', { class: 'muted' }, extra) : null,
         p.insignia ? h('div', { style: { marginTop: '4px' } }, insignia(p.insignia)) : null));
   }
@@ -1073,6 +1034,31 @@
       return true;
     } catch (e) { const m = errorTexto(e); if (m) aviso(m, 'error'); return false; }
   }
+  // v24: WhatsApp del proveedor (Dropi no lo da por la API: se anota una vez y sale en todas sus fichas)
+  function campoWhatsApp(p) {
+    const pr = p.proveedor && typeof p.proveedor === 'object' ? p.proveedor : {};
+    const id = pr.id ?? p.proveedor_id;
+    if (id == null) return null;
+    const enlace = h('a', { class: 'btn btn-xs btn-wa', target: '_blank', rel: 'noopener noreferrer', title: 'Abrir el chat de WhatsApp del proveedor' }, ICONO_WA(), ' ');
+    const entrada = h('input', { class: 'input', type: 'tel', inputmode: 'tel', value: pr.whatsapp || '', placeholder: 'WhatsApp del proveedor', 'aria-label': 'WhatsApp del proveedor', style: { maxWidth: '190px' } });
+    const pintar = (num, url) => {
+      if (url) { enlace.href = url; enlace.lastChild.textContent = ' +' + num; enlace.hidden = false; }
+      else enlace.hidden = true;
+    };
+    pintar(pr.whatsapp, pr.whatsapp_url);
+    const guardar = h('button', { type: 'button', class: 'btn btn-xs' }, 'Guardar');
+    guardar.addEventListener('click', async () => {
+      try {
+        const r = await api('POST', `/api/proveedor/${encodeURIComponent(id)}`, { body: { whatsapp: entrada.value.trim() } });
+        pr.whatsapp = r.whatsapp; pr.whatsapp_url = r.whatsapp_url;
+        entrada.value = r.whatsapp || ''; pintar(r.whatsapp, r.whatsapp_url);
+        S.cacheProd.clear();
+        aviso(r.whatsapp ? `WhatsApp del proveedor #${id} guardado.` : `WhatsApp del proveedor #${id} borrado.`, 'ok');
+      } catch (e) { const m = errorTexto(e); if (m) aviso(m, 'error'); }
+    });
+    entrada.addEventListener('keydown', (e) => { if (e.key === 'Enter') guardar.click(); });
+    return h('span', { class: 'wa-prov', style: { display: 'inline-flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' } }, enlace, entrada, guardar);
+  }
   function selectorInsignia(actual, alElegir, compacto) {
     const caja = h('div', { class: 'insig-sel', role: 'group', 'aria-label': 'Insignia del proveedor' });
     const opciones = [['', 'Ninguna'], ...INSIGNIAS];
@@ -1141,7 +1127,8 @@
         h('button', { type: 'button', class: 'btn btn-xs', onclick: () => marcarProveedor(p.proveedor_id, insActual, nombreProv.value.trim()) }, 'Guardar nombre'),
         h('button', { type: 'button', class: 'btn btn-xs', onclick: () => { $('#ficha').close(); Buscador.porProveedor(p.proveedor_id); } }, 'Ver sus productos')),
       h('div', { class: 'linea' }, h('span', { class: 'muted', style: { fontSize: '13px' } }, 'Insignia en Dropi:'),
-        selectorInsignia(insActual, async (v) => { const ok = await marcarProveedor(p.proveedor_id, v, nombreProv.value.trim()); if (ok) insActual = v; return ok; }))) : null;
+        selectorInsignia(insActual, async (v) => { const ok = await marcarProveedor(p.proveedor_id, v, nombreProv.value.trim()); if (ok) insActual = v; return ok; })),
+      preliminar ? null : h('div', { class: 'linea' }, h('span', { class: 'muted', style: { fontSize: '13px' } }, 'WhatsApp:'), campoWhatsApp(p))) : null;
 
     return h('div', null,
       h('div', { class: 'ficha-top' },
@@ -1149,8 +1136,7 @@
         h('div', null,
           h('h2', null, p.nombre || `Producto ${p.id}`),
           h('div', { class: 'ids' }, `ID ${p.id}`, p.sku ? ` · SKU ${p.sku}` : '', n(p.n_variantes) > 1 ? ` · ${num(p.n_variantes)} variantes` : '',
-            p.primera_vez ? ` · lo vimos por primera vez el ${fmtDia(p.primera_vez)}` : ''),
-          fechaCreado(p.id, p, { class: 'f-creado f-creado-ficha' }),
+            p.primera_vez ? ` · en Dropi desde ${fmtDia(p.primera_vez)}` : ''),
           h('div', { class: 'chips' }, p.es_nuevo && h('span', { class: 'tag tag-nuevo' }, 'Nuevo'), insignia(p.insignia), cats.map((c) => h('span', { class: 'criterio' }, c))),
           h('div', { class: 'precios' },
             h('div', null, h('small', null, 'Costo proveedor'), h('b', null, cop(p.costo))),
@@ -1857,6 +1843,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
 
     const hoja = h('table', { class: 'hoja' }, h('tbody', null,
       fila('PRECIO PROVEEDOR', h('b', null, cop(p.costo)), ' ', etiquetaProveedor(p)),
+      fila('WHATSAPP PROVEEDOR', campoWhatsApp(p) || h('span', { class: 'muted' }, 'Sin proveedor')),
       fila('¿CANTIDAD DE PROVEEDORES?', pildora('proveedores_cat'), ' ', reProv, n(p.proveedores_foto) != null ? h('small', { class: 'muted' }, ` Por foto: ${p.proveedores_estimado ? '≈' : ''}${num(p.proveedores_foto)}`) : null, provDet),
       fila('PRECIO DE VENTA SUGERIDO', sugEl, h('small', { class: 'muted' }, ' (de la calculadora)')),
       fila('PRECIO DE VENTA REAL', pvReal),
@@ -1939,7 +1926,6 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         h('div', null,
           h('h2', null, p.nombre || `Producto ${p.id}`),
           h('div', { class: 'ids' }, `ID ${p.id}`, p.sku ? ` · SKU ${p.sku}` : '', ` · stock ${num(p.stock)}`, meta && meta.actualizado ? ` · análisis ${hace(meta.actualizado)}${meta.autor ? ` (${meta.autor})` : ''}` : ''),
-          fechaCreado(p.id, p, { class: 'f-creado f-creado-ficha' }),
           g && g.dudoso ? h('div', { class: 'medio', style: { fontSize: '12.5px' } }, 'Ojo: el sugerido de Dropi es más de 10× el costo (dato raro).') : null),
         h('div', { class: 'acciones' },
           botonTesteo(p, () => A, 'btn btn-testeo btn-grande'),
@@ -2105,7 +2091,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     const pvReal = n(datos.precio_venta_real) ?? n((datos.calc || {}).pv);
     return h('tr', { tabindex: '0', 'aria-label': p.nombre || 'Producto', onclick: abrir, onkeydown: (e) => { if (e.key === 'Enter') abrir(); } },
       h('td', { class: 'l-foto' }, imagen(p.imagen_url, '')),
-      h('td', { class: 'l-nombre' }, h('div', { class: 'n', title: p.nombre || '' }, p.nombre || `Producto ${p.id}`), h('div', { class: 'muted' }, `ID ${p.id}`), fechaCreado(p.id, p)),
+      h('td', { class: 'l-nombre' }, h('div', { class: 'n', title: p.nombre || '' }, p.nombre || `Producto ${p.id}`), h('div', { class: 'muted' }, `ID ${p.id}`)),
       h('td', { class: 'num', 'data-t': 'Costo' }, cop(p.costo)),
       h('td', { class: 'num', 'data-t': 'Precio real' }, pvReal ? cop(pvReal) : '—'),
       h('td', { 'data-t': 'Decisión' }, h('span', { class: 'pill-dec ' + claseDecision(r.decision) }, `${r.decision} · ${r.puntuacion}/10`)),
@@ -2459,7 +2445,6 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           h('div', { class: 'rev-par', tabindex: abrirPar ? '0' : null, onclick: abrirPar, onkeydown: abrirPar ? (e) => { if (e.key === 'Enter') abrirPar(); } : null, title: abrirPar ? 'Ver el producto parecido' : null },
             h('div', { class: 'rev-par-foto' }, imagen(par.imagen_url, par.nombre || '')),
             h('div', { class: 'rev-par-n' }, par.nombre ? String(par.nombre) : par.id != null ? `Producto ${par.id}` : 'Sin dato'),
-            fechaCreado(par.id, par),
             par.costo != null ? h('div', { class: 'rev-par-precio' }, h('b', null, cop(par.costo)), par.sugerido ? ` · sug. ${cop(par.sugerido)}` : '', par.stock != null ? ` · stock ${num(par.stock)}` : '') : null,
             h('div', { class: 'muted' }, [provPar, par.activo === false ? 'inactivo' : null].filter(Boolean).join(' · ')),
             h('div', { class: 'muted' }, [par.id != null ? `ID ${par.id}` : null, fPar ? `desde ${fmtDia(fPar)}` : null].filter(Boolean).join(' · ')),
@@ -2569,7 +2554,6 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         h('td', { class: 'l-foto' }, imagen(p.imagen_url, '')),
         h('td', { class: 'l-nombre' }, h('div', { class: 'n', title: nombre }, nombre),
           h('div', { class: 'muted' }, pid != null ? `ID ${pid}` : 'Sin enlazar a un producto de Dropi'),
-          pid != null ? fechaCreado(pid, pr) : null,
           camps.length && pid != null ? h('div', { class: 'muted camps', title: camps.join('\n') }, `Campañas: ${camps.slice(0, 2).join(' · ')}${camps.length > 2 ? ` y ${camps.length - 2} más` : ''}`) : null,
           camps.length > 1 && pid == null ? h('div', { class: 'muted camps', title: camps.join('\n') }, `${camps.length} campañas`) : null),
         h('td', { class: 'num', 'data-t': 'Precio proveedor' }, cifra(costo, cop)),
@@ -2778,7 +2762,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
             return h('tr', { class: f.p ? (f.motivos.length ? 'fila-mala' : '') : 'fila-mala' },
               h('td', { class: 'l-foto' }, cb),
               h('td', { class: 'l-foto' }, f.p ? imagen(f.p.imagen_url, '') : null),
-              h('td', { class: 'l-nombre' }, h('div', { class: 'n' }, (f.p && f.p.nombre) || String(f.x.nombre || 'Producto')), h('div', { class: 'muted' }, f.id ? `ID ${f.id}` : 'Sin ID'), f.id ? fechaCreado(f.id, f.p) : null,
+              h('td', { class: 'l-nombre' }, h('div', { class: 'n' }, (f.p && f.p.nombre) || String(f.x.nombre || 'Producto')), h('div', { class: 'muted' }, f.id ? `ID ${f.id}` : 'Sin ID'),
                 f.x.necesidad ? h('div', { class: 'muted' }, 'Necesidad: ', String(f.x.necesidad)) : null),
               h('td', null, f.err ? h('span', { class: 'malo' }, f.err) : f.motivos.length ? h('span', { class: 'malo' }, 'Ojo: ', f.motivos.join(' · ')) : h('span', { class: 'bueno' }, 'Cumple los filtros')));
           })))),
@@ -2927,7 +2911,6 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           h('div', { class: 'insignia' }, insignia(p.insignia))),
         h('div', { class: 'card-body' },
           h('h3', { class: 'card-title', title: p.nombre || '' }, p.nombre || `Producto ${p.id}`),
-          fechaCreado(p.id, p),
           h('div', { class: 'precio' }, h('span', { class: 'costo' }, cop(p.costo)), n(p.sugerido) != null && h('span', { class: 'sug' }, 'Sug. ', cop(p.sugerido))),
           h('div', { class: 'muted', style: { fontSize: '12.5px' } }, `Stock ${num(p.stock)}`, n(p.mov7) != null ? ` · bajó ${num(p.mov7)} u. en 7 d` : '', n(p.dias_bajando_7) != null ? ` · ${num(p.dias_bajando_7)}/7 días` : ''),
           conStock ? bloqueStock(p.id, true, p.costo) : null,
@@ -3067,7 +3050,6 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         meter(caja, h('div', { class: 'tienda-exacto' }, h('div', { class: 'l-foto' }, imagen(ex.imagen_url, ex.nombre || '')),
           h('div', null, h('div', null, h('b', null, 'Es este: '), String(ex.nombre || ''), ` · ID ${ex.producto_id}`, ex.confianza ? h('span', { class: 'muted' }, ` (${CONF[ex.confianza] || ex.confianza})`) : null),
             h('div', { class: 'muted' }, `Stock ${num(ex.stock)} · costo ${cop(ex.costo)}${ex.primera_vez ? ` · en tu catálogo desde ${fmtDia(ex.primera_vez)}` : ''}`),
-            fechaCreado(ex.producto_id, ex),
             ex.nombre_real ? h('div', { class: 'muted' }, 'Nombre real: ', String(ex.nombre_real)) : null,
             x.extranjera ? h('div', null, h('b', null, 'Tienda extranjera: '), 'este mismo producto se puede testear si nadie lo pauta en Colombia.')
               : h('div', { class: 'muted' }, 'Tienda nacional: este NO se pauta; sirve como análisis de mercado.'))));
@@ -3131,7 +3113,6 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           h('div', { class: 'muted' }, `Costo ${cop(c.costo)} · stock ${num(c.stock)} · `,
             h('b', null, `${num(c.proveedores)} ${Number(c.proveedores) === 1 ? 'proveedor' : 'proveedores'}`), c.proveedores_exacto === false ? ' (estimado: falta su foto)' : ' con esta foto',
             c.ya_visto ? ' · ya lo vimos' : ''),
-          fechaCreado(c.producto_id, c),
           c.por_que_cumple ? h('div', null, String(c.por_que_cumple)) : null,
           h('div', { class: 'card-acc' }, analizar,
             h('a', { class: 'btn btn-sm', href: pauta, target: '_blank', rel: 'noopener' }, 'Ver si lo pautan'))));
