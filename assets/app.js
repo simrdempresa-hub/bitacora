@@ -1034,6 +1034,31 @@
       return true;
     } catch (e) { const m = errorTexto(e); if (m) aviso(m, 'error'); return false; }
   }
+  // v25: número del proveedor debajo del ID, tal cual para copiar (sin abrir WhatsApp).
+  // Colombia: se muestra y copia el celular de 10 dígitos (sin el 57); otros países, todos los dígitos.
+  const waNacional = (d) => { const s = String(d || '').replace(/\D/g, ''); return s.length === 12 && s.startsWith('573') ? s.slice(2) : s; };
+  function numeroWhatsApp(p) {
+    const pr = p.proveedor && typeof p.proveedor === 'object' ? p.proveedor : {};
+    const id = Number(pr.id ?? p.proveedor_id);
+    if (!Number.isFinite(id)) return null;
+    const caja = h('div', { class: 'wa-numero', style: { marginTop: '4px', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } });
+    const pintar = (d) => {
+      const nro = waNacional(d);
+      if (!nro) { vaciar(caja, h('span', { class: 'muted' }, 'WhatsApp proveedor: sin anotar')); return; }
+      const copiar = h('button', { type: 'button', class: 'btn btn-xs' }, 'Copiar');
+      copiar.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(nro); }
+        catch { const r = document.createRange(); r.selectNodeContents(numEl); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand('copy'); }
+        copiar.textContent = 'Copiado ✓'; setTimeout(() => { copiar.textContent = 'Copiar'; }, 1500);
+      });
+      const numEl = h('b', { style: { userSelect: 'all', fontSize: '15px', letterSpacing: '.3px' } }, nro);
+      vaciar(caja, h('span', { class: 'muted' }, 'WhatsApp proveedor:'), numEl, copiar);
+    };
+    pintar(pr.whatsapp);
+    const oir = (e) => { if (!caja.isConnected) { document.removeEventListener('wa-proveedor', oir); return; } if (e.detail.id === id) pintar(e.detail.whatsapp); };
+    document.addEventListener('wa-proveedor', oir);
+    return caja;
+  }
   // v24: WhatsApp del proveedor (Dropi no lo da por la API: se anota una vez y sale en todas sus fichas)
   function campoWhatsApp(p) {
     const pr = p.proveedor && typeof p.proveedor === 'object' ? p.proveedor : {};
@@ -1052,6 +1077,7 @@
         const r = await api('POST', `/api/proveedor/${encodeURIComponent(id)}`, { body: { whatsapp: entrada.value.trim() } });
         pr.whatsapp = r.whatsapp; pr.whatsapp_url = r.whatsapp_url;
         entrada.value = r.whatsapp || ''; pintar(r.whatsapp, r.whatsapp_url);
+        document.dispatchEvent(new CustomEvent('wa-proveedor', { detail: { id: Number(id), whatsapp: r.whatsapp } }));
         S.cacheProd.clear();
         aviso(r.whatsapp ? `WhatsApp del proveedor #${id} guardado.` : `WhatsApp del proveedor #${id} borrado.`, 'ok');
       } catch (e) { const m = errorTexto(e); if (m) aviso(m, 'error'); }
@@ -1137,6 +1163,7 @@
           h('h2', null, p.nombre || `Producto ${p.id}`),
           h('div', { class: 'ids' }, `ID ${p.id}`, p.sku ? ` · SKU ${p.sku}` : '', n(p.n_variantes) > 1 ? ` · ${num(p.n_variantes)} variantes` : '',
             p.primera_vez ? ` · en Dropi desde ${fmtDia(p.primera_vez)}` : ''),
+          preliminar ? null : numeroWhatsApp(p),
           h('div', { class: 'chips' }, p.es_nuevo && h('span', { class: 'tag tag-nuevo' }, 'Nuevo'), insignia(p.insignia), cats.map((c) => h('span', { class: 'criterio' }, c))),
           h('div', { class: 'precios' },
             h('div', null, h('small', null, 'Costo proveedor'), h('b', null, cop(p.costo))),
@@ -1926,6 +1953,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         h('div', null,
           h('h2', null, p.nombre || `Producto ${p.id}`),
           h('div', { class: 'ids' }, `ID ${p.id}`, p.sku ? ` · SKU ${p.sku}` : '', ` · stock ${num(p.stock)}`, meta && meta.actualizado ? ` · análisis ${hace(meta.actualizado)}${meta.autor ? ` (${meta.autor})` : ''}` : ''),
+          numeroWhatsApp(p),
           g && g.dudoso ? h('div', { class: 'medio', style: { fontSize: '12.5px' } }, 'Ojo: el sugerido de Dropi es más de 10× el costo (dato raro).') : null),
         h('div', { class: 'acciones' },
           botonTesteo(p, () => A, 'btn btn-testeo btn-grande'),
