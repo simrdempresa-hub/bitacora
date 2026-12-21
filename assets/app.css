@@ -795,3 +795,8 @@ dialog.tienda-modal { width: min(920px, calc(100vw - 24px)); }
 .tiendas-lista { margin: 0 0 16px; }
 .tiendas-lista summary { cursor: pointer; }
 @media (max-width: 700px) { .tiendas-panel .tiendas-agregar { grid-template-columns: 1fr; } }
+
+/* 21 dic 2026: fecha de creación en Dropi en todas las fichas */
+.f-creado { font-size: 11.5px; color: var(--muted); line-height: 1.3; margin-top: 2px; }
+.f-creado::before { content: '📅 '; }
+.f-creado-ficha { font-size: 13px; margin-top: 4px; }
