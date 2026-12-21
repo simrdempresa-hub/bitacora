@@ -2964,7 +2964,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     let cont = null; let ctl = null; let ctrl = null; let elegido = 0; let ultimo = null;
     let panel = null; let btnMas = null; let verLista = false; // «+» del encabezado y lista de tiendas abierta
     const DIAS_MIN = 5;
-    let filtro = 'cinco'; // 'cinco' = 5+ días vendiendo (siempre se entra aquí) · 'venta' · 'testeo' · '' = todos
+    let filtro = ''; // '' = todos (siempre se entra aquí, 21 dic) · 'venta' · 'testeo' · 'cinco' = 5+ días vendiendo
     const intentados = new Set(); // búsquedas automáticas que ya se lanzaron en esta visita
     let sel = null; // producto abierto en la ventana: {dia, i, clave}
     const RAZON_CORTA = { 'puente desde su producto validado': 'Puente desde su ganador', 'temporada o fecha': 'Temporada', 'video viral': 'Video viral', 'necesidad nueva': 'Necesidad nueva', 'nicho de la tienda': 'Su nicho', otro: 'Otro' };
@@ -2987,7 +2987,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       btnMas = h('button', { type: 'button', class: 'btn btn-mas', title: 'Agregar tienda', 'aria-label': 'Agregar tienda', 'aria-expanded': 'false', 'aria-controls': 'tiendas-panel', onclick: () => abrirPanel(panel.hidden) }, '+');
       root.append(h('div', { class: 'view-head' },
         h('div', null, h('h1', null, 'Tiendas'),
-          h('p', null, 'Lo que tus tiendas llevan 5 días o más vendiendo. Toca un producto y salen los viables de tu catálogo (máximo 4 proveedores con la misma foto). Nacionales: otro producto para la misma necesidad. Internacionales: también el mismo producto.')),
+          h('p', null, 'Todas tus tiendas, una por una, con los productos que tienen activos: VENDIENDO (más de un día) o TESTEO (24 h o menos). Primero Mercadify y Sharkoon/ToucanHub, las de los mentores. Toca un producto y salen los viables de tu catálogo.')),
         h('div', { class: 'tiendas-acc' }, btnMas, ctl.btn)), panel, ctl.prog, cont);
     }
     function abrirPanel(si) {
@@ -3219,12 +3219,12 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     }
 
     // ---- lista ----
-    // 5+ días: una sola lista, primero lo que más anuncios tiene; la tienda va en cada fila
-    function listaCinco(prods, dia) {
-      const xs = prods.map((x, i) => [x, i]).filter(([x]) => esCinco(x))
-        .sort(([a], [b]) => (Number(b.anuncios_activos) || 0) - (Number(a.anuncios_activos) || 0) || Number(b.dias) - Number(a.dias));
-      return h('div', { class: 'tg-lista' }, h('section', { class: 'tg' }, h('div', { class: 'tg-items' }, xs.map(([x, i]) => fila(x, dia, i, true)))));
-    }
+    // 21 dic 2026 (pedido del usuario): SIEMPRE por tienda, TODAS las tiendas (también las que no tienen productos),
+    // cada una con sus productos activos clasificados VENDIENDO / TESTEO. Primero las de los mentores:
+    // Mercadify (Diego) y Sharkoon/ToucanHub («Token», Tomás); luego el orden de la lista de seguimiento.
+    const MENTORES = [/mercadify/i, /sharkoon|toucan/i];
+    const rangoMentor = (nombre) => { const k = MENTORES.findIndex((re) => re.test(String(nombre || ''))); return k < 0 ? 99 : k; };
+    const porVenta = ([a], [b]) => (Number(b.anuncios_activos) || 0) - (Number(a.anuncios_activos) || 0) || (Number(b.dias) || 0) - (Number(a.dias) || 0);
     function fila(x, dia, i, conTienda) {
       const foto = fotoDe(x);
       return h('button', { type: 'button', class: 'tf ' + (esVenta(x) ? 'es-venta' : 'es-testeo'), onclick: () => abrirModal(x, dia, i), 'aria-label': `${x.producto} de ${x.tienda}` },
@@ -3261,14 +3261,6 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       [nom, url].forEach((x) => x.addEventListener('input', () => vaciar(msg)));
       return h('form', { class: 'tiendas-agregar', novalidate: true, onsubmit: enviar }, nom, url, pais, btn, msg);
     }
-    function listaTiendas(tiendas, inf) {
-      const con = new Set(((inf && inf.revisadas) || []).map((x) => x.tienda));
-      return h('details', { class: 'tiendas-sec tiendas-lista', open: verLista, ontoggle: (ev) => { verLista = ev.target.open; } },
-        h('summary', null, `Tus tiendas en seguimiento (${tiendas.length}) · toca una para ver su biblioteca de anuncios`),
-        h('ul', null, tiendas.map((x) => h('li', null, enlaceTienda(x.tienda), x.internacional ? h('span', { class: 'pill' }, 'Extranjera') : null,
-          x.nota ? h('span', { class: 'muted' }, ` · ${x.nota}`) : null,
-          con.has(x.tienda) ? null : [' ', h('button', { type: 'button', class: 'btn btn-sm', onclick: () => analizarUna(x.tienda) }, 'Analizar')]))));
-    }
     function pintar(r) {
       ultimo = r;
       const infs = Array.isArray(r && r.informes) ? r.informes : [];
@@ -3281,36 +3273,57 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         infs.map((x, k) => h('option', { value: String(k), selected: k === elegido }, `${fmtDia(x.dia)} · ${(x.productos || []).length} productos`))) : null;
       const poner = (k) => { filtro = k; pintar(r); };
       const chip = (k, t) => h('button', { type: 'button', class: 'chip' + (filtro === k ? ' on' : ''), 'aria-pressed': String(filtro === k), onclick: () => poner(k) }, t);
-      // agrupar por tienda, en el orden de la lista de seguimiento
+      // TODAS las tiendas: las de la lista de seguimiento + cualquiera que salga en el informe; mentores primero
       const grupos = new Map();
+      const grupo = (nombre, ext) => {
+        if (!grupos.has(nombre)) grupos.set(nombre, { tienda: nombre, ext: !!ext, orden: grupos.size, todos: [], items: [] });
+        return grupos.get(nombre);
+      };
+      tiendas.forEach((t) => grupo(t.tienda, t.internacional));
       prods.forEach((x, i) => {
+        const g = grupo(x.tienda, x.extranjera); g.todos.push(x);
         if (filtro === 'testeo' && esVenta(x)) return;
         if (filtro === 'venta' && !esVenta(x)) return;
         if (filtro === 'cinco' && !esCinco(x)) return;
-        const g = grupos.get(x.tienda) || { tienda: x.tienda, ext: x.extranjera, items: [] };
-        g.items.push([x, i]); grupos.set(x.tienda, g);
+        g.items.push([x, i]);
       });
-      const todasG = new Map(); prods.forEach((x) => { const g = todasG.get(x.tienda) || { n: 0, a: 0 }; g.n += 1; g.a += Number(x.anuncios_activos) || 0; todasG.set(x.tienda, g); });
-      const sinNada = inf && Array.isArray(inf.revisadas) ? inf.revisadas.filter((x) => !todasG.has(x.tienda)) : [];
+      const lista = [...grupos.values()].sort((a, b) => rangoMentor(a.tienda) - rangoMentor(b.tienda) || a.orden - b.orden);
+      const revisada = new Map(((inf && inf.revisadas) || []).map((x) => [x.tienda, x]));
+      const cajaTienda = (g) => {
+        const mentor = rangoMentor(g.tienda) < 99;
+        const v = g.todos.filter(esVenta); const tt = g.todos.length - v.length;
+        const anuncios = g.todos.reduce((a, x) => a + (Number(x.anuncios_activos) || 0), 0);
+        const rev = revisada.get(g.tienda);
+        const ventas = g.items.filter(([x]) => esVenta(x)).sort(porVenta);
+        const tests = g.items.filter(([x]) => !esVenta(x)).sort(porVenta);
+        const sub = (titulo, xs, clase) => (xs.length ? [h('div', { class: 'tg-sub ' + clase }, `${titulo} (${xs.length})`), ...xs.map(([x, i]) => fila(x, inf.dia, i))] : []);
+        let cuerpo;
+        if (g.items.length) cuerpo = h('div', { class: 'tg-items' }, sub('Vendiendo', ventas, 'es-venta'), sub('Testeo', tests, 'es-testeo'));
+        else if (g.todos.length) cuerpo = h('p', { class: 'tg-vacia muted' }, 'Nada en este filtro para esta tienda.');
+        else {
+          const nota = !rev ? 'Todavía no se ha analizado.'
+            : rev.leidos == null ? `No se alcanzó a leer${rev.activos ? ` (${num(rev.activos)} anuncios activos)` : ''}. ${rev.nota || ''}`
+              : rev.activos ? `Sin productos agrupados. ${rev.nota || ''}` : 'Sin anuncios activos.';
+          cuerpo = h('div', { class: 'tg-vacia' }, h('span', { class: 'muted' }, nota), ' ',
+            h('button', { type: 'button', class: 'btn btn-sm', onclick: () => analizarUna(g.tienda) }, 'Analizar esta tienda'));
+        }
+        return h('section', { class: 'tg' + (mentor ? ' tg-mentor' : '') },
+          h('header', { class: 'tg-cab' }, h('h2', null, enlaceTienda(g.tienda)),
+            mentor ? h('span', { class: 'pill pill-mentor' }, 'Mentor') : null,
+            g.ext ? h('span', { class: 'pill' }, 'Extranjera') : null,
+            h('span', { class: 'muted' }, g.todos.length ? `${num(g.todos.length)} ${g.todos.length === 1 ? 'producto' : 'productos'} · ${num(v.length)} vendiendo · ${num(tt)} testeo · ${num(anuncios)} anuncios` : 'sin productos')),
+          cuerpo);
+      };
       vaciar(cont,
         inf ? h('div', { class: 'tm-stats' },
           h('div', { class: 'st-cinco' }, h('b', null, num(n5)), h('small', null, `${DIAS_MIN}+ días vendiendo`)),
           h('div', null, h('b', null, num(prods.length)), h('small', null, 'Total productos')),
           h('div', { class: 'st-testeo' }, h('b', null, num(nT)), h('small', null, 'Testeos')),
           h('div', { class: 'st-venta' }, h('b', null, num(nV)), h('small', null, 'Vendiendo'))) : null,
-        listaTiendas(tiendas, inf),
         h('div', { class: 'res-head' },
-          inf ? h('div', { class: 'chips' }, chip('cinco', `${DIAS_MIN}+ días vendiendo (${n5})`), chip('venta', `Vendiendo (${nV})`), chip('testeo', `Testeos (${nT})`), chip('', `Todos (${prods.length})`)) : h('div', null, 'Aún no hay análisis de tiendas. Toca «Análisis de tiendas».'),
-          h('div', { class: 'muted' }, inf ? `Revisado el ${fmtFechaHora(inf.hecho || inf.dia)}${inf.fase && inf.fase !== 'listo' ? ' · todavía analizando los testeos…' : ''} ` : '', selector)),
-        filtro === 'cinco' && n5 ? listaCinco(prods, inf.dia) : grupos.size ? h('div', { class: 'tg-lista' }, [...grupos.values()].map((g) => {
-          const tot = todasG.get(g.tienda) || { n: 0, a: 0 };
-          return h('section', { class: 'tg' },
-            h('header', { class: 'tg-cab' }, h('h2', null, enlaceTienda(g.tienda)), g.ext ? h('span', { class: 'pill' }, 'Extranjera') : null,
-              h('span', { class: 'muted' }, `${num(tot.a)} anuncios · ${num(tot.n)} ${tot.n === 1 ? 'producto' : 'productos'}`)),
-            h('div', { class: 'tg-items' }, g.items.map(([x, i]) => fila(x, inf.dia, i))));
-        })) : inf ? vacio('Nada en este filtro', 'Quita el filtro o vuelve a correr el análisis.') : null,
-        sinNada.length ? h('p', { class: 'muted tiendas-sec' }, h('b', null, 'Sin productos en este informe: '),
-          sinNada.map((x, k) => [k ? ' · ' : '', enlaceTienda(x.tienda), x.nota ? ` (${x.nota})` : ''])) : null);
+          inf ? h('div', { class: 'chips' }, chip('', `Todos (${prods.length})`), chip('venta', `Vendiendo (${nV})`), chip('testeo', `Testeos (${nT})`), chip('cinco', `${DIAS_MIN}+ días vendiendo (${n5})`)) : h('div', null, 'Aún no hay análisis de tiendas. Toca «Análisis de tiendas».'),
+          h('div', { class: 'muted' }, `${num(lista.length)} tiendas · `, inf ? `revisado el ${fmtFechaHora(inf.hecho || inf.dia)}${inf.fase && inf.fase !== 'listo' ? ' · todavía analizando los testeos…' : ''} ` : '', selector)),
+        h('div', { class: 'tg-lista' }, lista.map(cajaTienda)));
       refrescarModal(inf);
     }
     async function cargar() {
