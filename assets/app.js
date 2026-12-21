@@ -479,7 +479,9 @@
     const nav = h('nav', { class: 'pager', 'aria-label': 'Páginas' });
     const boton = (i, txt, cur) => h('button', { type: 'button', class: 'btn btn-sm', 'aria-current': cur ? 'true' : null, disabled: i < 0 || i >= paginas, onclick: () => ir(i) }, txt);
     nav.append(boton(pagina - 1, '‹ Anterior'));
-    const set = new Set([0, paginas - 1, pagina - 2, pagina - 1, pagina, pagina + 1, pagina + 2].filter((i) => i >= 0 && i < paginas));
+    // 21 dic: todas las páginas a la vista (con «1 2 3 … 69» parecía que solo había 3); con muchísimas, ±10 alrededor
+    const todas = paginas <= 150;
+    const set = new Set((todas ? Array.from({ length: paginas }, (_, i) => i) : [0, paginas - 1, ...Array.from({ length: 21 }, (_, j) => pagina - 10 + j)]).filter((i) => i >= 0 && i < paginas));
     let prev = -1;
     for (const i of [...set].sort((a, b) => a - b)) {
       if (i - prev > 1) nav.append(h('span', { class: 'gap' }, '…'));
@@ -2850,7 +2852,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           campo('Costo hasta', inp('costo_max', { placeholder: '$' })), campo('Stock mínimo', inp('stock_min', { placeholder: 'Todos' })),
           campo('Categoría', cat),
           campo('Ordenar por', selectDe([['unidades', 'Más unidades vendidas'], ['dias', 'Más días seguidos'], ['costo_asc', 'Menor costo'], ['costo_desc', 'Mayor costo']], mf.orden, { onchange: (e) => { mf.orden = e.target.value; cambiarMov(); } })),
-          h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: String(mf.sin_categorias) === '1', onchange: (e) => { mf.sin_categorias = e.target.checked ? '1' : ''; cambiarMov(); } }), h('span', null, 'Ocultar perfumes, joyería, juguetes y humidificadores')),
+          h('span', { class: 'muted' }, 'Sin perfumes, joyería, relojes, collares, pulseras ni juguetes'),
           h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { mf = { ...MOV_DEF }; guardar('mov.filtros2', mf); mPag = 0; montarMov(); cargarMov(); } }, 'Restablecer')),
         mAnalisis, mInfo, caja);
       mRes = crearResultados(caja);
