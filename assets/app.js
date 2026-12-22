@@ -1277,7 +1277,7 @@
     'motivo', 'enlaces', 'calc', 'proveedores_cat', 'precio_venta_real', 'competidores', 'importar', 'suple_necesidad',
     'catalogo_publico', 'puntuacion', 'decision', 'diferencial'];
   const CAMPOS_ENTEROS = ['proveedores_n', 'tiendas_vendiendo', 'anuncios_activos', 'dias_pautando', 'precio_competencia', 'precio_venta_real', 'puntuacion'];
-  const CALC_DEF = { flete: 23000, cpa: 15000, util: 10, efec: 75, canc: 20, d2: 20, d3: 30, aj: 4000, pv: null };
+  const CALC_DEF = { flete: 23000, cpa: 18000, util: 10, efec: 75, canc: 20, d2: 20, d3: 30, aj: 4000, pv: null };
   const lsAnalisis = (id) => LS + 'analisis.' + id;
   function analisisLocal(id) { try { const v = JSON.parse(localStorage.getItem(lsAnalisis(id))); return v && typeof v === 'object' ? v : null; } catch { return null; } }
   function datosAnalisis(a) { // acepta {datos:{...}} o el objeto plano
@@ -1301,15 +1301,15 @@
     catch (e) { if (noExiste(e)) return 'local'; throw e; }
   }
 
-  const arriba100 = (v) => Math.ceil(v / 100) * 100;
+  const arriba9700 = (v) => Math.max(0, Math.ceil((Math.round(v) - 9700) / 10000)) * 10000 + 9700; // 89.700, 99.700, 119.700… siempre hacia arriba
   // Calculadora COD: mismas fórmulas del artefacto "Desglose de costos COD".
   function calcularCOD(c, proveedor) {
     const efec = n(c.efec) / 100, neto = (n(c.efec) - n(c.canc)) / 100;
     const fleteDev = efec > 0 ? n(c.flete) / efec : NaN;
     const cpaCost = neto > 0 ? n(c.cpa) / neto : NaN;
     const costos = proveedor + fleteDev + cpaCost;
-    const sugerido = n(c.util) < 100 ? costos / (1 - n(c.util) / 100) : NaN;
-    const pv = n(c.pv) != null && n(c.pv) > 0 ? n(c.pv) : (isFinite(sugerido) ? arriba100(sugerido) : NaN);
+    const sugerido = n(c.util) < 100 ? arriba9700(costos / (1 - n(c.util) / 100)) : NaN;
+    const pv = n(c.pv) != null && n(c.pv) > 0 ? n(c.pv) : sugerido;
     const utilidad = pv - costos;
     const oferta = (u, desc) => { const valor = u * pv * (1 - n(desc) / 100) + n(c.aj); return { u, desc: n(desc), valor, utilidad: valor - (u * proveedor + fleteDev + cpaCost) }; };
     return {
@@ -1999,7 +1999,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
 
   // ================= Calculadora flotante ("Desglose de costos", diseño oscuro del artefacto) =================
   const Calc = (() => {
-    const DEF = { prov: 30000, flete: 23000, cpa: 15000, util: 10, efec: 75, canc: 20, d2: 20, d3: 30, aj: 4000, pv: null };
+    const DEF = { prov: 30000, flete: 23000, cpa: 18000, util: 10, efec: 75, canc: 20, d2: 20, d3: 30, aj: 4000, pv: null };
     const PCT = { util: 1, efec: 1, canc: 1, d2: 1, d3: 1 };
     const dlg = $('#calc-dlg'); const cuerpo = $('#calc-body');
     let st = { ...DEF }; let ctx = null; const inp = {}; const out = {};
@@ -2017,7 +2017,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const r = calcular();
       out.f_fdev.textContent = 'flete ÷ ' + dec(st.efec);
       out.f_cpac.textContent = 'CPA ÷ ' + dec(st.efec - st.canc) + ' (efect. − cancel.)';
-      out.f_sug.textContent = 'costos ÷ ' + dec(100 - st.util);
+      out.f_sug.textContent = 'costos ÷ ' + dec(100 - st.util) + ', hacia arriba a 9.700';
       out.fdev.textContent = money(r.fleteDev); out.cpac.textContent = money(r.cpaCost); out.tot.textContent = money(r.costos);
       out.utc.textContent = money(r.utc); out.sug.textContent = money(r.sugerido);
       out.utr.textContent = money(r.utilidad); signo(out.utr, r.utilidad);
@@ -2028,7 +2028,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     }
     const guardarLuego = debounce(() => {
       const c = { flete: st.flete, cpa: st.cpa, util: st.util, efec: st.efec, canc: st.canc, d2: st.d2, d3: st.d3, aj: st.aj, pv: st.pv };
-      if (ctx) ctx.alCambiar(c); else guardar('calc', st);
+      if (ctx) ctx.alCambiar(c); else guardar('calc.v2', st);
     }, 400);
     function cambio(saltar) { render(saltar); guardarLuego(); }
     function stepper(k, paso, chico) {
@@ -2063,7 +2063,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
             fila('strong', lb('Costos totales', 'proveedor + flete dev. + CPA cost.'), o('tot')),
             fila('', lb('Utilidad calculada', 'sugerido − costos'), o('utc')),
             fila('sug', lb('Precio de venta sugerido', fx('f_sug')), o('sug')),
-            fila('in', ed('Precio de venta manual', h('button', { type: 'button', class: 'link', onclick: () => { const r = calcular(); if (isFinite(r.sugerido)) { st.pv = arriba100(r.sugerido); cambio(); } } }, 'Usar el sugerido')), stepper('pv', 100)),
+            fila('in', ed('Precio de venta manual', h('button', { type: 'button', class: 'link', onclick: () => { const r = calcular(); if (isFinite(r.sugerido)) { st.pv = r.sugerido; cambio(); } } }, 'Usar el sugerido')), stepper('pv', 100)),
             fila('strong', lb('Utilidad real', 'precio manual − costos'), o('utr')),
             fila('', lb('% de utilidad', 'utilidad real ÷ costos'), o('pct')),
             fila('strong', lb('CPA breakeven', 'CPA base + utilidad real'), o('be')))),
@@ -2079,22 +2079,22 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
             h('li', null, 'Flete con devoluciones = ', h('code', null, 'flete ÷ efectividad')),
             h('li', null, 'CPA costeado = ', h('code', null, 'CPA base ÷ (efectividad − cancelados)')),
             h('li', null, 'Costos totales = ', h('code', null, 'proveedor + flete dev. + CPA costeado')),
-            h('li', null, 'Precio sugerido = ', h('code', null, 'costos ÷ (1 − utilidad %)')),
+            h('li', null, 'Precio sugerido = ', h('code', null, 'costos ÷ (1 − utilidad %)'), ', redondeado hacia arriba a 9.700'),
             h('li', null, 'Utilidad real = ', h('code', null, 'precio manual − costos'), ' · CPA breakeven = ', h('code', null, 'CPA base + utilidad real')),
             h('li', null, 'Oferta valor = ', h('code', null, 'unidades × precio manual × (1 − descuento) + ajuste')),
             h('li', null, 'Oferta utilidad = ', h('code', null, 'valor − (unidades × proveedor + flete dev. + CPA costeado)'), '. Flete y CPA se pagan una vez por pedido.')),
-          h('p', { style: { margin: '10px 0 0' } }, h('button', { type: 'button', class: 'reset', onclick: () => { st = { ...DEF, prov: ctx ? n(ctx.p.costo) ?? DEF.prov : DEF.prov }; st.pv = arriba100(calcular().sugerido); cambio(); } }, 'Volver a los valores por defecto'))))));
+          h('p', { style: { margin: '10px 0 0' } }, h('button', { type: 'button', class: 'reset', onclick: () => { st = { ...DEF, prov: ctx ? n(ctx.p.costo) ?? DEF.prov : DEF.prov }; st.pv = calcular().sugerido; cambio(); } }, 'Volver a los valores por defecto'))))));
     }
     function abrir() {
       if (ctx) {
         st = { ...DEF, ...(ctx.calc && typeof ctx.calc === 'object' ? ctx.calc : {}), prov: n(ctx.p.costo) ?? DEF.prov };
         titulo.textContent = 'Producto: ' + (ctx.p.nombre || ctx.p.id) + ' · se guarda en su análisis';
       } else {
-        st = { ...DEF, ...leer('calc', {}) };
+        st = { ...DEF, ...leer('calc.v2', {}) };
         titulo.textContent = 'Calculadora libre (sin producto abierto)';
       }
       for (const k of Object.keys(DEF)) if (k !== 'pv' && !isFinite(n(st[k]))) st[k] = DEF[k];
-      if (n(st.pv) == null || n(st.pv) <= 0) { const r = calcularCOD({ ...st, pv: null }, st.prov); st.pv = isFinite(r.sugerido) ? arriba100(r.sugerido) : 0; }
+      if (n(st.pv) == null || n(st.pv) <= 0) { const r = calcularCOD({ ...st, pv: null }, st.prov); st.pv = isFinite(r.sugerido) ? r.sugerido : 0; }
       render();
       if (!dlg.open) dlg.showModal();
     }
