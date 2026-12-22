@@ -2376,7 +2376,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         h('p', { class: 'muted inicio-sub' }, 'Otros productos de tu catálogo que cumplen la misma necesidad, con máximo 4 proveedores y stock de 90 o más. De cada uno ves el más barato, primero los de proveedor premium, verificado o exclusivo. Falta revisar si alguien los pauta: ábrelos y toca ⟳ competidores.'),
         h('div', { class: 'nec-prueba' }, dato('Necesidad', r.necesidad), dato('Quién compra', r.quien_compra), dato('Qué dolor resuelve', r.dolor)),
         cands.length ? h('div', { class: 'grid' }, cands.map((c) => tarjeta({ ...c, volver: p }, { nota: c.por_que_cumple || null, extra: idsProveedores(c) })))
-          : h('p', null, 'Ningún producto del catálogo cumplió con máximo 4 proveedores para esta necesidad. Prueba con «Buscar otra vez» o con otro producto.'),
+          : h('p', null, h('b', null, 'Productos viables no encontrados.'), ' Ningún producto del catálogo cumplió con máximo 4 proveedores para esta necesidad. Prueba con «Buscar otra vez» o con otro producto.'),
         rech.length ? h('details', { class: 'lista-det' }, h('summary', null, `${num(rech.length)} descartados`), h('ul', null, rech.map((x) => h('li', null, `${x.nombre || x.producto_id}: ${x.motivo}`)))) : null);
     };
     const leerV = () => api('GET', `/api/movimiento/${encodeURIComponent(p.id)}/viables`, { timeout: 90000 });
@@ -3121,7 +3121,9 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         x.frase_comprador ? h('p', { class: 'frase' }, '«', String(x.frase_comprador), '»') : null);
     }
     // ---- candidatos viables del catálogo (18 dic): se buscan solos al abrir la ventana ----
-    const buscado = (x) => !!(x.mercado && x.mercado.regla === 'foto');
+    // 22 dic: el motor cambió la regla a «foto+diferencial» y aquí se pedía exactamente «foto»: encontraba viables y no se pintaban.
+    // Una búsqueda vieja que dio 0 (sin la ronda ampliada) no cuenta: al abrir la ficha se repite sola.
+    const buscado = (x) => { const m = x.mercado; return !!(m && String(m.regla || '').startsWith('foto') && (m.ampliado || listas(x).some((l) => l.length))); };
     const listas = (x) => { const m = x.mercado || {}; return [Array.isArray(m.mismo_producto) ? m.mismo_producto : [], Array.isArray(m.candidatos) ? m.candidatos : []]; };
     function resumenViables(x) {
       if (!buscado(x)) return '';
@@ -3163,13 +3165,13 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         }
         meter(caja,
           cands.length ? h('div', { class: 'tienda-mercado' }, cands.map((c) => tarjetaViable(c, x, dia, i)))
-            : h('p', null, h('b', null, 'No hay viables.'), ` ${num(m.encontrados_catalogo || 0)} revisados en tu catálogo.`),
+            : h('p', null, h('b', null, 'Productos viables no encontrados.'), ` Se revisaron ${num(m.encontrados_catalogo || 0)} productos de tu catálogo y ninguno sirve para esta necesidad.`),
           m.necesidad ? h('p', { class: 'muted' }, h('b', null, 'Necesidad: '), String(m.necesidad)) : null,
           Array.isArray(m.rechazados) && m.rechazados.length ? h('details', null, h('summary', null, `Descartados (${m.rechazados.length})`),
             h('ul', null, m.rechazados.map((c) => h('li', null, `${c.nombre || c.producto_id}: ${c.motivo}`)))) : null);
       }
       if (dia) {
-        const auto = !ya && esCinco(x);
+        const auto = !ya; // 22 dic: en TODAS las fichas, no solo las de 5+ días
         botonTrabajo('tiendas_viables', '/api/ia/tiendas/viables', { dia, i, clave: x.clave }, ya ? 'Buscar otra vez' : 'Buscar viables', 'Buscando en tu catálogo', caja, ya ? 'btn btn-sm' : 'btn btn-primary', true);
         const k = `${dia}.${i}`;
         if (auto && !intentados.has(k)) { intentados.add(k); caja.querySelector(':scope > button').click(); }
