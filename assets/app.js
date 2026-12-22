@@ -2372,11 +2372,13 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     const dato = (t, v) => (v ? h('p', { class: 'nec-dato' }, h('b', null, t + ': '), String(v)) : null);
     const pintar = (r) => {
       const cands = Array.isArray(r.candidatos) ? r.candidatos : []; const rech = Array.isArray(r.rechazados) ? r.rechazados : [];
+      const antes = Array.isArray(r.anteriores) ? r.anteriores : [];
       vaciar(caja, tit(boton('Buscar otra vez')),
-        h('p', { class: 'muted inicio-sub' }, 'Otros productos de tu catálogo que cumplen la misma necesidad, con máximo 4 proveedores y stock de 90 o más. De cada uno ves el más barato, primero los de proveedor premium, verificado o exclusivo. Falta revisar si alguien los pauta: ábrelos y toca ⟳ competidores.'),
+        h('p', { class: 'muted inicio-sub' }, 'Otras soluciones de tu catálogo para la misma necesidad, sin repetir producto, con máximo 4 proveedores y stock de 90 o más. De cada uno ves el más barato, primero los de proveedor premium, verificado o exclusivo. Falta revisar si alguien los pauta: ábrelos y toca ⟳ competidores.'),
         h('div', { class: 'nec-prueba' }, dato('Necesidad', r.necesidad), dato('Quién compra', r.quien_compra), dato('Qué dolor resuelve', r.dolor)),
         cands.length ? h('div', { class: 'grid' }, cands.map((c) => tarjeta({ ...c, volver: p }, { nota: c.por_que_cumple || null, extra: idsProveedores(c) })))
           : h('p', null, h('b', null, 'Productos viables no encontrados.'), ' Ningún producto del catálogo cumplió con máximo 4 proveedores para esta necesidad. Prueba con «Buscar otra vez» o con otro producto.'),
+        antes.length ? h('details', { class: 'lista-det' }, h('summary', null, `Ya mostrados antes (${antes.length})`), h('div', { class: 'grid' }, antes.map((c) => tarjeta({ ...c, volver: p }, { nota: c.por_que_cumple || null, extra: idsProveedores(c) })))) : null,
         rech.length ? h('details', { class: 'lista-det' }, h('summary', null, `${num(rech.length)} descartados`), h('ul', null, rech.map((x) => h('li', null, `${x.nombre || x.producto_id}: ${x.motivo}`)))) : null);
     };
     const leerV = () => api('GET', `/api/movimiento/${encodeURIComponent(p.id)}/viables`, { timeout: 90000 });
@@ -3122,8 +3124,8 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     }
     // ---- candidatos viables del catálogo (18 dic): se buscan solos al abrir la ventana ----
     // 22 dic: el motor cambió la regla a «foto+diferencial» y aquí se pedía exactamente «foto»: encontraba viables y no se pintaban.
-    // Una búsqueda vieja que dio 0 (sin la ronda ampliada) no cuenta: al abrir la ficha se repite sola.
-    const buscado = (x) => { const m = x.mercado; return !!(m && String(m.regla || '').startsWith('foto') && (m.ampliado || listas(x).some((l) => l.length))); };
+    // Desde la versión 3 del motor sale un producto por ficha y otras soluciones; lo guardado antes traía repetidos y se busca de nuevo solo.
+    const buscado = (x) => { const m = x.mercado; return !!(m && Number(m.version) >= 3); };
     const listas = (x) => { const m = x.mercado || {}; return [Array.isArray(m.mismo_producto) ? m.mismo_producto : [], Array.isArray(m.candidatos) ? m.candidatos : []]; };
     function resumenViables(x) {
       if (!buscado(x)) return '';
@@ -3155,17 +3157,19 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const m = x.mercado; const ya = buscado(x);
       if (ya) {
         const [mismos, cands] = listas(x);
+        const anteriores = Array.isArray(m.anteriores) ? m.anteriores : [];
         const noMismo = Array.isArray(m.mismo_producto_no) ? m.mismo_producto_no : [];
         if (x.extranjera) {
           meter(caja, h('h4', null, 'El mismo producto que se pauta'),
             mismos.length ? h('div', { class: 'tienda-mercado' }, mismos.map((c) => tarjetaViable(c, x, dia, i)))
               : noMismo.length ? h('div', null, h('p', null, 'Está en tu catálogo, pero no es viable:'), h('ul', null, noMismo.map((c) => h('li', null, `${c.nombre} · ID ${c.producto_id}: ${c.motivo}`))))
                 : h('p', { class: 'muted' }, m.por_foto ? 'No está en tu catálogo.' : 'No se pudo leer la foto del anuncio para compararla.'),
-            h('h4', null, 'Otros para la misma necesidad'));
+            h('h4', null, 'Otras soluciones para la misma necesidad'));
         }
         meter(caja,
           cands.length ? h('div', { class: 'tienda-mercado' }, cands.map((c) => tarjetaViable(c, x, dia, i)))
-            : h('p', null, h('b', null, 'Productos viables no encontrados.'), ` Se revisaron ${num(m.encontrados_catalogo || 0)} productos de tu catálogo y ninguno sirve para esta necesidad.`),
+            : h('p', null, h('b', null, 'Productos viables no encontrados.'), ` Se revisaron ${num(m.encontrados_catalogo || 0)} productos de tu catálogo y ninguno${anteriores.length ? ' nuevo' : ''} sirve para esta necesidad.`),
+          anteriores.length ? h('details', null, h('summary', null, `Ya mostrados antes (${anteriores.length})`), h('div', { class: 'tienda-mercado' }, anteriores.map((c) => tarjetaViable(c, x, dia, i)))) : null,
           m.necesidad ? h('p', { class: 'muted' }, h('b', null, 'Necesidad: '), String(m.necesidad)) : null,
           Array.isArray(m.rechazados) && m.rechazados.length ? h('details', null, h('summary', null, `Descartados (${m.rechazados.length})`),
             h('ul', null, m.rechazados.map((c) => h('li', null, `${c.nombre || c.producto_id}: ${c.motivo}`)))) : null);
