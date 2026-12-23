@@ -1085,7 +1085,35 @@
       } catch (e) { const m = errorTexto(e); if (m) aviso(m, 'error'); }
     });
     entrada.addEventListener('keydown', (e) => { if (e.key === 'Enter') guardar.click(); });
-    return h('span', { class: 'wa-prov', style: { display: 'inline-flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' } }, enlace, entrada, guardar);
+    // v31: si falta el número, un clic lo trae del perfil del proveedor en Dropi (Chrome) y queda guardado
+    const claveWa = `whatsapp.${id}`;
+    const traer = h('button', { type: 'button', class: 'btn btn-xs btn-wa', title: 'Trae el WhatsApp desde el perfil del proveedor en Dropi y lo guarda' }, ICONO_WA(), ' Traer de Dropi');
+    const progWa = h('div', { class: 'ia-progreso mini', role: 'status', style: { flexBasis: '100%' } });
+    const perfil = () => h('a', { href: `https://app.dropi.co/dashboard/provider/${encodeURIComponent(id)}/x`, target: '_blank', rel: 'noopener noreferrer' }, 'Abrir su perfil en Dropi');
+    traer.hidden = !!pr.whatsapp;
+    const seguirWa = () => {
+      const t = TRAB[claveWa]; if (!t) return;
+      traer.disabled = true;
+      oirTrabajo(claveWa, (a) => vaciar(progWa, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` Trayendo el WhatsApp de Dropi… ${n(a.seg) || 0} s`));
+      t.promesa.then((r) => {
+        vaciar(progWa);
+        const x = (r && r.resultado) || {};
+        pr.whatsapp = x.whatsapp; pr.whatsapp_url = x.whatsapp_url;
+        entrada.value = x.whatsapp || ''; pintar(x.whatsapp, x.whatsapp_url); traer.hidden = !!x.whatsapp;
+        document.dispatchEvent(new CustomEvent('wa-proveedor', { detail: { id: Number(id), whatsapp: x.whatsapp } }));
+        S.cacheProd.clear();
+      }, (e) => vaciar(progWa, errorTexto(e) || 'No se pudo traer.', ' ', perfil())).finally(() => { traer.disabled = false; });
+    };
+    traer.addEventListener('click', () => {
+      correrTrabajo(claveWa, (av) => lanzarTrabajo(claveWa, '/api/ia/whatsapp', av, { proveedor_id: Number(id) })).catch(() => { /* se muestra abajo */ });
+      seguirWa();
+    });
+    setTimeout(() => {
+      if (TRAB[claveWa]) { seguirWa(); return; }
+      const pend = trabajoPendiente(claveWa);
+      if (pend) { correrTrabajo(claveWa, (av) => seguirTrabajo(claveWa, pend.id, av)).catch(() => {}); seguirWa(); }
+    }, 0);
+    return h('span', { class: 'wa-prov', style: { display: 'inline-flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' } }, enlace, traer, entrada, guardar, progWa);
   }
   function selectorInsignia(actual, alElegir, compacto) {
     const caja = h('div', { class: 'insig-sel', role: 'group', 'aria-label': 'Insignia del proveedor' });
