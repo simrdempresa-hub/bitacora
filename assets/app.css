@@ -911,3 +911,33 @@ dialog.tienda-modal { width: min(920px, calc(100vw - 24px)); }
 .rent-pyg thead th { color: var(--muted); font-size: 12px; }
 .rent-pyg .tot th, .rent-pyg .tot td { font-weight: 800; background: #f8fafc; }
 .rent-pyg .ok td { color: var(--ok); } .rent-pyg .mal td { color: var(--bad); }
+
+/* ---------- Rentabilidad v33: dentro o fuera del parámetro ---------- */
+.rent-hero { grid-template-columns: minmax(220px, 1.1fr) minmax(0, 1.3fr) minmax(220px, 1fr); padding-bottom: 16px; }
+.rent-cuenta { display: grid; gap: 3px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.rent-cuenta div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dotted var(--line-2); }
+.rent-cuenta span { color: var(--muted); }
+.rent-si b { font-size: 26px; }
+.rent-grupo { border-top: 1px solid var(--line); padding: 14px 0; }
+.rent-grupo:last-child { padding-bottom: 0; }
+.rent-grupo h3 { font-size: 14px; color: var(--ink-2); }
+.rk small { display: block; }
+.rv { display: inline-block; font-style: normal; font-weight: 700; font-size: 12px; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.rv-dentro { background: var(--ok-soft); color: var(--ok); } .rv-limite { background: var(--warn-soft); color: #92400e; }
+.rv-fuera { background: var(--bad-soft); color: var(--bad); } .rv-curso { background: #eef2f7; color: #475569; }
+.rg-tip p { margin: 6px 0 0; border-radius: 6px; padding: 3px 8px; font-weight: 700; }
+.rent-tabla td.rent-ver { text-align: left; }
+.rent-sen small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.rp-datos i { font-style: normal; } .rpv-dentro i { color: var(--ok); } .rpv-limite i { color: var(--warn); } .rpv-fuera b, .rpv-fuera i { color: var(--bad); }
+.rent-seccion .res-head p { margin: 0; font-size: 13.5px; }
+.rent-seccion .rent-prods { margin-top: 12px; }
+.rent-ord summary { cursor: pointer; font-weight: 700; color: var(--primary); } .rent-ord .rent-tabla { margin-top: 10px; }
+.rent-ord tr.rep td, .rent-ord tr.rep th { color: var(--muted); }
+.rent-ord tbody td:nth-child(3) { text-align: left; }
+.rent-test { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+.rent-test li { display: grid; grid-template-columns: minmax(110px, 160px) 90px minmax(0, 1fr); gap: 4px 14px; font-size: 14px; }
+.rent-test .mal { color: var(--bad); font-weight: 700; } .rent-test small { font-size: 13px; color: var(--muted); grid-column: 3; }
+@media (max-width: 900px) { .rent-hero { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .rent-test li { grid-template-columns: 1fr auto; } .rent-test small { grid-column: 1 / -1; } }
+.rent-tabla th, .rent-tabla td { padding: 6px; }
+.rent-modal { overflow-x: hidden; }

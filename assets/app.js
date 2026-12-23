@@ -3382,7 +3382,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
 
   // ================= Rentabilidad (23 dic): control diario del mes, de la tienda y por producto =================
   const Rentabilidad = (() => {
-    let cont, ctrl, ctl, selMes, datos = null, abierto = null, verTodos = false;
+    let cont, ctrl, ctl, selMes, datos = null, abierto = null;
     let mes = diaBogota().slice(0, 7);
     const dlg = $('#rent-modal'); const cuerpoDlg = $('#rent-modal-body');
     $('#rent-modal-cerrar').addEventListener('click', () => dlg.close());
@@ -3395,48 +3395,49 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     const pct = (v) => (n(v) == null ? '—' : `${Math.round(v * 100)} %`);
     const dec = (v) => (n(v) == null ? '—' : Number(v).toFixed(1).replace('.', ','));
     const corto = (v) => { const a = Math.abs(v); const sg = v < 0 ? '−' : ''; return a >= 1e6 ? `${sg}$${dec(a / 1e6)}M` : a >= 1000 ? `${sg}$${Math.round(a / 1000)}k` : `${sg}$${Math.round(a)}`; };
-    const signo = (v) => (n(v) == null ? '' : v < 0 ? 'mal' : 'ok');
+    const signo = (v) => (n(v) == null || Math.round(v) === 0 ? '' : v < 0 ? 'mal' : 'ok');
 
-    // clave, nombre, tipo, forma, equilibrio que le toca, explicación
+    // clave, nombre, tipo, forma, explicación
     const VISTAS_G = [
-      ['cpa_guia', 'CPA guías', 'cop', 'linea', 'guia', 'Pauta del día ÷ guías que salieron de los pedidos de ese día.'],
-      ['cpa_meta', 'CPA Meta', 'cop', 'linea', 'pedido', 'Pauta del día ÷ compras que reporta Meta.'],
-      ['cpa_real', 'CPA real', 'cop', 'linea', 'real', 'Pauta del día ÷ pedidos entregados. Los últimos días salen altos porque sus guías siguen en camino.'],
-      ['cpa_pedido', 'CPA pedidos', 'cop', 'linea', 'pedido', 'Pauta del día ÷ pedidos que entraron a Dropi.'],
-      ['pauta', 'Invertido', 'cop', 'barra', null, 'Lo que gastó Meta Ads cada día.'],
-      ['utilidad_proyectada', 'Ganancia esperada', 'cop', 'barra', null, 'Ganancia de los pedidos de ese día: lo entregado cuenta completo y lo que va en camino, según tu efectividad.'],
-      ['utilidad', 'Ganancia real', 'cop', 'barra', null, 'Solo lo ya entregado, menos devoluciones y pauta. Los últimos días salen en rojo hasta que se entreguen.'],
-      ['despachado', 'Despachado', 'cop', 'barra', null, 'Valor de venta de las guías de los pedidos de ese día.'],
-      ['unidades', 'Unidades', 'num', 'barra', null, 'Unidades pedidas, sin contar cancelados.'],
+      ['cpa_meta', 'CPA Meta', 'cop', 'linea', 'Pauta del día ÷ compras que reporta Meta.'],
+      ['cpa_guia', 'CPA guías', 'cop', 'linea', 'Pauta del día ÷ guías que salieron de los pedidos de ese día.'],
+      ['cpa_real', 'CPA real', 'cop', 'linea', 'Pauta del día ÷ pedidos entregados. Los últimos días salen altos porque sus guías siguen en camino.'],
+      ['roas', 'ROAS', 'dec', 'linea', 'Valor de las compras que reporta Meta ÷ pauta. Tomás: por semana, siempre por encima de 3.'],
+      ['pauta', 'Invertido', 'cop', 'barra', 'Lo que gastó Meta Ads cada día.'],
+      ['utilidad', 'Ganancia real', 'cop', 'barra', 'Solo lo ya entregado, menos devoluciones y pauta. Los últimos días salen en rojo hasta que se entreguen.'],
+      ['si_entregan', 'Si se entregan', 'cop', 'barra', 'Ganancia real más lo que dejan las guías en camino, si se entregan todas.'],
+      ['despachado', 'Despachado', 'cop', 'barra', 'Valor de venta de las guías de los pedidos de ese día.'],
+      ['unidades', 'Unidades', 'num', 'barra', 'Unidades pedidas, sin contar cancelados.'],
     ];
-    const fmtV = (tipo) => (tipo === 'cop' ? cop : num);
+    const lineasDe = (g, k) => (k === 'cpa_meta' ? [['Breakeven', n(g.breakeven)], ['Base Tomás', n(datos.base.cpa_base)]] : k === 'cpa_real' ? [['Máximo', n(datos.base.cpa_real_max)]] : k === 'roas' ? [['Mínimo', n(datos.base.roas_min)]] : []).filter((x) => x[1] != null && x[1] > 0);
+    const fmtV = (tipo) => (tipo === 'cop' ? cop : tipo === 'dec' ? dec : num);
 
-    // ---------- Gráfica: una sola serie y un solo eje; el equilibrio va en líneas punteadas ----------
+    // ---------- Gráfica: una sola serie y un solo eje; los parámetros van en líneas punteadas ----------
     function grafica(g, vista) {
-      const [clave, nombre, tipo, forma, eqk] = vista;
+      const [clave, nombre, tipo, forma] = vista;
       const caja = h('div', { class: 'rg-caja' }); const tip = h('div', { class: 'rg-tip', hidden: true });
       const lienzo = h('div', { class: 'rg-lienzo' }); caja.append(lienzo, tip);
       const dias = g.dias; const vals = dias.map((d) => n(d[clave])); const f = fmtV(tipo);
-      const eq = eqk && g.equilibrio ? [['Equilibrio 70 %', n(g.equilibrio['70'][eqk])], ['Equilibrio 75 %', n(g.equilibrio['75'][eqk])]].filter((x) => x[1] != null && x[1] > 0) : [];
+      const eq = lineasDe(g, clave); const tope = clave.startsWith('cpa') ? (n(g.breakeven) || datos.base.cpa_real_max) * 2.5 : null;
       const dibujar = (W) => {
         const H = W < 560 ? 250 : 300, izq = 50, der = eq.length && W >= 560 ? 142 : 14, arr = 26, aba = 28;
         const cw = W - izq - der, ch = H - arr - aba; const paso = cw / Math.max(1, dias.length);
         const con = vals.filter((v) => v != null);
-        // un día atípico no puede aplastar la gráfica: en los CPA el eje llega a 2,5 veces el equilibrio y el punto se marca ▲
+        // un día atípico no puede aplastar la gráfica: en los CPA el eje llega a 2,5 veces el breakeven y el punto se marca ▲
         let max = Math.max(1, ...con, ...eq.map((x) => x[1])); const min = Math.min(0, ...con);
-        if (eq.length) max = Math.min(max, eq[1] ? eq[1][1] * 2.5 : eq[0][1] * 2.5);
+        if (tope) max = Math.min(max, tope);
         const bruto = (max - min) / 4; const p10 = 10 ** Math.floor(Math.log10(bruto || 1));
         const salto = Math.max(tipo === 'num' ? 1 : 0, [1, 2, 2.5, 5, 10].map((k) => k * p10).find((k) => k >= bruto) || bruto);
         const alto = Math.ceil(max / salto) * salto, bajo = Math.floor(min / salto) * salto;
         const y = (v) => arr + ch - ((Math.min(v, alto) - bajo) / (alto - bajo)) * ch; const x = (i) => izq + paso * (i + 0.5);
-        const kids = []; const eje = tipo === 'cop' ? corto : num;
+        const kids = []; const eje = tipo === 'cop' ? corto : tipo === 'dec' ? dec : num;
         for (let v = bajo; v <= alto + salto / 2; v += salto) kids.push(s('line', { x1: izq, x2: W - der, y1: y(v), y2: y(v), class: Math.abs(v) < salto / 100 ? 'rg-base' : 'rg-rej' }), s('text', { x: izq - 7, y: y(v) + 4, class: 'rg-eje', 'text-anchor': 'end' }, eje(v)));
         const cada = Math.ceil(34 / paso);
         dias.forEach((d, i) => { if (i % cada === 0) kids.push(s('text', { x: x(i), y: H - 8, class: 'rg-eje', 'text-anchor': 'middle' }, paso * cada > 46 ? dm(d.dia) : +d.dia.slice(8, 10))); });
         const juntas = eq.length === 2 && Math.abs(y(eq[0][1]) - y(eq[1][1])) < 28;
         eq.forEach(([t, v], i) => {
           kids.push(s('line', { x1: izq, x2: W - der, y1: y(v), y2: y(v), class: 'rg-eq rg-eq' + i }));
-          if (der > 50) kids.push(s('text', { x: W - der + 8, y: y(v) + (juntas ? (i ? -8 : 12) : 4), class: 'rg-eqt' }, `${t.replace('Equilibrio', 'Equil.')} · ${corto(v)}`));
+          if (der > 50) kids.push(s('text', { x: W - der + 8, y: y(v) + (juntas ? (i ? 12 : -8) : 4), class: 'rg-eqt' }, `${t} · ${eje(v)}`));
         });
         const rotulos = paso >= 36; const ult = vals.reduce((a, v, i) => (v != null ? i : a), -1); const mayor = vals.indexOf(Math.max(...con));
         const rotula = (i) => rotulos || i === ult || i === mayor;
@@ -3444,7 +3445,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           let tramo = []; const cerrar = () => { if (tramo.length > 1) kids.push(s('polyline', { points: tramo.join(' '), class: 'rg-linea' })); tramo = []; };
           vals.forEach((v, i) => { if (v == null) { if (dias[i].pauta > 0) cerrar(); return; } tramo.push(`${x(i)},${y(v)}`); }); cerrar();
           vals.forEach((v, i) => {
-            if (v == null) { if (dias[i].pauta > 0) kids.push(s('text', { x: x(i), y: arr + ch - 6, class: 'rg-sin', 'text-anchor': 'middle' }, rotulos ? (clave === 'cpa_real' ? 'sin entr.' : clave === 'cpa_guia' ? 'sin guía' : 'sin ped.') : '×')); return; }
+            if (v == null) { if (dias[i].pauta > 0) kids.push(s('text', { x: x(i), y: arr + ch - 6, class: 'rg-sin', 'text-anchor': 'middle' }, paso >= 52 ? (clave === 'cpa_real' ? 'sin entr.' : clave === 'cpa_guia' ? 'sin guía' : 'sin venta') : '×')); return; }
             kids.push(s('circle', { cx: x(i), cy: y(v), r: 4.5, class: 'rg-pto' }));
             if (rotula(i) || v > alto) kids.push(s('text', { x: x(i), y: Math.max(12, y(v) - 10), class: 'rg-num', 'text-anchor': 'middle' }, (v > alto ? '▲ ' : '') + eje(v)));
           });
@@ -3464,9 +3465,9 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           if (i < 0 || i >= dias.length) return; actual = i; const d = dias[i];
           guia.setAttribute('x1', x(i)); guia.setAttribute('x2', x(i)); guia.setAttribute('visibility', 'visible');
           const lin = (t, v) => h('div', null, h('span', null, t), h('b', null, v));
-          vaciar(tip, h('strong', null, fmtDia(d.dia, true)), clave.startsWith('cpa') ? null : lin(nombre, vals[i] == null ? '—' : f(vals[i])),
-            lin('CPA Meta', cop(d.cpa_meta)), lin('CPA guías', cop(d.cpa_guia)), lin('CPA real', cop(d.cpa_real)), lin('CPA pedidos', cop(d.cpa_pedido)), lin('Invertido', cop(d.pauta)),
-            lin('Pedidos · guías', `${num(d.pedidos)} · ${num(d.guias)}`), lin('Entregados', num(d.entregados)));
+          vaciar(tip, h('strong', null, fmtDia(d.dia, true)), clave.startsWith('cpa') || clave === 'roas' ? null : lin(nombre, vals[i] == null ? '—' : f(vals[i])),
+            lin('CPA Meta', cop(d.cpa_meta)), lin('CPA guías', cop(d.cpa_guia)), lin('CPA real', cop(d.cpa_real)), lin('ROAS', dec(d.roas)), lin('Invertido', cop(d.pauta)),
+            lin('Pedidos · guías', `${num(d.pedidos)} · ${num(d.guias)}`), lin('Entregados', num(d.entregados)), d.veredicto ? h('p', { class: 'rv-' + d.veredicto.estado }, `${ICO[d.veredicto.estado]} ${d.veredicto.texto}`) : null);
           tip.hidden = false; const tw = tip.offsetWidth; const izqTip = x(i) + 14 + tw > W ? x(i) - tw - 14 : x(i) + 14;
           tip.style.left = Math.max(0, izqTip) + 'px'; tip.style.top = '12px';
         };
@@ -3481,7 +3482,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       return caja;
     }
     function tendencia(g, clave) { // promedio de los últimos 3 días cerrados con pauta contra los 3 anteriores
-      const den = { cpa_guia: 'guias', cpa_meta: 'compras_meta', cpa_real: 'entregados', cpa_pedido: 'pedidos' }[clave]; if (!den || clave === 'cpa_real') return null;
+      const den = { cpa_guia: 'guias', cpa_meta: 'compras_meta', cpa_real: 'entregados' }[clave]; if (!den || clave === 'cpa_real') return null;
       const c = g.dias.filter((d) => d.pauta > 0 && d.dia < datos.hoy); if (c.length < 6) return null;
       const cpa = (l) => { const q = l.reduce((a, d) => a + d[den], 0); return q ? l.reduce((a, d) => a + d.pauta, 0) / q : null; };
       const a = cpa(c.slice(-6, -3)), b = cpa(c.slice(-3)); if (b == null) return h('span', { class: 'pill pill-mal' }, 'últimos 3 días sin resultados');
@@ -3496,72 +3497,96 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         chips.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === v[0])));
         vaciar(tit, `${v[1]} por día`); vaciar(tend, tendencia(g, v[0])); vaciar(zona, grafica(g, v));
         const sin = g.dias.filter((d) => d.pauta > 0 && !d.pedidos);
-        const eq = v[4] && g.equilibrio;
-        vaciar(nota, v[5], eq ? ` Equilibrio (con 70 % y 75 % de entrega): por encima de ${cop(g.equilibrio['70'][v[4]])} y ${cop(g.equilibrio['75'][v[4]])} pierdes.` : '',
-          v[4] && sin.length ? [h('br'), h('b', null, 'Con pauta y sin pedidos: '), sin.map((d) => `${dm(d.dia)} (${cop(d.pauta)})`).join(' · ')] : null);
+        const eq = lineasDe(g, v[0]);
+        vaciar(nota, v[4], eq.length ? ` Líneas punteadas: ${eq.map(([a, b]) => `${a.toLowerCase().replace('tomás', 'de Tomás')} ${v[2] === 'cop' ? cop(b) : dec(b)}`).join(' y ')}.` : '',
+          v[0].startsWith('cpa') && sin.length ? [h('br'), h('b', null, 'Con pauta y sin pedidos: '), sin.map((d) => `${dm(d.dia)} (${cop(d.pauta)})`).join(' · ')] : null);
       };
       VISTAS_G.forEach(([k, t]) => chips.append(h('button', { type: 'button', class: 'chip', dataset: { k }, onclick: () => pinta(k) }, t)));
-      pinta(leer('rentGrafica', 'cpa_guia'));
+      pinta(leer('rentGrafica', 'cpa_meta'));
       return h('section', { class: 'panel rent-panel' }, h('div', { class: 'rg-cab' }, tit, tend), chips, zona, nota);
     }
 
-    // ---------- Cifras ----------
-    const dato = (t, v, sub, cls, ayuda) => h('div', { class: 'rk' + (cls ? ' ' + cls : ''), title: ayuda || null }, h('span', null, t), h('b', null, v), sub ? h('small', null, sub) : null);
+    // ---------- Cifras: cada una dice ahí mismo si está dentro o fuera del parámetro de los mentores ----------
+    const ICO = { dentro: '✓', limite: '!', fuera: '✕', curso: '…' }; const NOM = { dentro: 'Dentro', limite: 'Al límite', fuera: 'Fuera', curso: 'En curso' };
+    const sello = (p) => (p ? h('em', { class: 'rv rv-' + p.estado, title: `Parámetro: ${p.fuente}` }, `${ICO[p.estado]} ${NOM[p.estado]}`) : null);
+    const dato = (t, v, sub, cls, ayuda, p) => h('div', { class: 'rk' + (cls ? ' ' + cls : ''), title: ayuda || null }, h('span', null, t), h('b', null, v), p ? h('small', null, sello(p), ' ', p.texto) : null, sub ? h('small', null, sub) : null);
+    const grupo = (t, ...ds) => h('div', { class: 'rent-grupo' }, h('h3', null, t), h('div', { class: 'rent-kpis' }, ds));
     function cifras(g, tienda) {
-      const k = g.kpis, eq = g.equilibrio; const lim = (c) => (eq ? eq.actual[c] : null);
-      const cpa = (t, v, c, ayuda, valor) => { const l = lim(c); const pv = v != null && valor ? ` · ${dec((k.pauta / valor) * 100)} % de la venta` : ''; return dato(t, cop(v), l == null ? 'sin equilibrio aún' : v == null ? `equilibrio ${cop(l)}` : v <= l ? `✓ deja, equilibrio ${cop(l)}${pv}` : `✕ pierde, equilibrio ${cop(l)}${pv}`, v == null || l == null ? '' : v <= l ? 'ok' : 'mal', ayuda); };
-      return [
-        h('section', { class: 'panel rent-panel' },
-          h('div', { class: 'rent-hero' },
-            h('div', { class: 'rent-real ' + signo(k.utilidad) }, h('span', null, tienda ? `Rentabilidad real de ${nomMes(datos.mes)} a hoy` : 'Ganancia real del mes a hoy'), h('b', null, cop(k.utilidad)),
-              h('small', null, `Entregado ${cop(k.ventas)} − producto ${cop(k.proveedor)} − fletes ${cop(k.flete)} − devoluciones ${cop(k.cobro_devolucion)} − pauta ${cop(k.pauta)}`)),
-            h('div', { class: 'rent-kpis' },
-              dato('Ganancia esperada', cop(k.utilidad_proyectada), `con ${num(k.camino)} guías en camino`, signo(k.utilidad_proyectada), 'Suma lo entregado y lo que falta por entregar según tu efectividad de este mes y el anterior.'),
-              dato('Invertido en pauta', cop(k.pauta), `ROAS ${dec(k.roas)} · entregado ${dec(k.roas_real)}`),
-              dato('Valor despachado', cop(k.despachado), `${num(k.guias)} guías`),
-              dato('Unidades', num(k.unidades), `${num(k.unidades_entregadas)} entregadas`),
-              dato('Utilidad por pedido', cop(k.utilidad_pedido), `de ${num(k.pedidos)} pedidos`, signo(k.utilidad_pedido)),
-              dato('Margen', pct(k.margen), `ticket ${cop(k.ticket)}`, signo(k.margen)),
-              tienda ? (k.apps == null ? h('div', { class: 'rk' }, h('span', null, 'Después de apps'), h('button', { type: 'button', class: 'btn-link', onclick: abrirParam }, 'Poner costo de apps'))
-                : dato('Después de apps', cop(k.estado_pyg), `apps ${cop(k.apps)}`, signo(k.estado_pyg)))
-                : dato('Deja por entrega', cop(k.utilidad_unidad), `mínimo ${cop(datos.parametros.utilidad_min)}`, k.utilidad_unidad == null ? '' : k.utilidad_unidad >= datos.parametros.utilidad_min ? 'ok' : 'mal')))),
-        h('div', { class: 'rent-dos' },
-          h('section', { class: 'panel rent-panel' }, h('h3', null, 'Costo por venta (CPA)'), h('div', { class: 'rent-kpis' },
-            cpa('CPA Meta', k.cpa_meta, 'pedido', 'Pauta ÷ compras que dice Meta'), cpa('CPA pedidos', k.cpa_pedido, 'pedido', 'Pauta ÷ pedidos que entraron', k.valor_pedidos),
-            cpa('CPA guías', k.cpa_guia, 'guia', 'Pauta ÷ pedidos con guía', k.despachado), cpa('CPA real', k.cpa_real, 'real', 'Pauta ÷ pedidos entregados', k.ventas)),
-            eq ? h('p', { class: 'muted rg-nota' }, `Este equilibrio usa ${eq.medida ? 'tu efectividad' : 'una efectividad supuesta'} (${pct(eq.efectividad_usada)}). En la gráfica ves uno más exigente, con 70 % y 75 % de entrega.`) : null),
-          h('section', { class: 'panel rent-panel' }, h('h3', null, 'Pedidos y entrega'), h('div', { class: 'rent-kpis' },
-            dato('Confirmación', pct(k.confirmacion), `${num(k.guias)} de ${num(k.pedidos)} pedidos`), dato('Cancelación', pct(k.cancelacion), `${num(k.cancelados)} cancelados`),
-            dato('Devolución', pct(k.devolucion), `${num(k.devueltos)} devueltos`), dato('Efectividad', pct(k.efectividad), `${num(k.entregados)} entregados, ${num(k.camino)} en camino`, '', 'Entregados ÷ guías. Sube a medida que se cierran las guías en camino.')),
-            eq && eq.efectividad_minima != null && eq.medida ? h('p', { class: 'muted rg-nota' }, `Tu efectividad de guías cerradas (este mes y el anterior) es ${pct(eq.efectividad_usada)}. Con tu CPA actual necesitas mínimo ${pct(eq.efectividad_minima)} para no perder.`) : null)),
-        g.senales.length ? h('section', { class: 'panel rent-panel' }, h('h3', null, 'Parámetros de Tomás'), h('ul', { class: 'rent-sen' }, g.senales.map((x) => h('li', { class: x.nivel }, h('i', { 'aria-hidden': 'true' }, { ok: '✓', ojo: '!', mal: '✕' }[x.nivel]), h('div', null, h('b', null, x.titulo), h('span', null, x.detalle)))))) : null,
-      ];
+      const k = g.kpis, P = g.parametros;
+      const guiasTxt = (x, uno, varios) => `${num(x)} ${x === 1 ? uno : varios}`;
+      return h('section', { class: 'panel rent-panel' },
+        h('div', { class: 'rent-hero' },
+          h('div', { class: 'rent-real ' + signo(k.utilidad) }, h('span', null, tienda ? `Rentabilidad real de ${nomMes(datos.mes)}` : 'Ganancia real del mes'), h('b', null, cop(k.utilidad)),
+            h('small', null, 'Solo lo que ya se entregó')),
+          h('div', { class: 'rent-cuenta' }, [['Ventas entregadas', k.ventas, ''], ['Producto', k.proveedor, '−'], ['Fletes', k.flete, '−'], ['Devoluciones', k.cobro_devolucion, '−'], ['Pauta', k.pauta, '−']].map(([a, b, c]) => h('div', null, h('span', null, a), h('b', null, `${c} ${cop(b)}`.trim())))),
+          h('div', { class: 'rent-real rent-si ' + signo(k.si_entregan) }, h('span', null, k.camino ? `Si se ${k.camino === 1 ? 'entrega la guía' : `entregan las ${num(k.camino)} guías`} en camino` : 'Sin guías en camino'), h('b', null, cop(k.si_entregan)),
+            h('small', null, k.camino ? `Suma ${cop(k.ganancia_camino)} que aún no han entrado` : 'Es la cifra final del mes'))),
+        k.pauta ? grupo('Costo por venta',
+          dato('CPA Meta', cop(k.cpa_meta), `${num(k.compras_meta)} compras en Meta`, '', 'Pauta ÷ compras que reporta Meta', P.cpa_meta),
+          dato('CPA guías', cop(k.cpa_guia), guiasTxt(k.guias, 'guía', 'guías'), '', 'Pauta ÷ guías despachadas. Los mentores no dan un tope para este.'),
+          dato('CPA real', cop(k.cpa_real), guiasTxt(k.entregados, 'entregada', 'entregadas'), '', 'Pauta ÷ guías entregadas', P.cpa_real),
+          dato('ROAS de la semana', dec(k.roas_semana), k.pauta_semana ? 'últimos 7 días cerrados' : 'sin pauta en los últimos 7 días', '', 'Valor de las compras que reporta Meta ÷ pauta', P.roas_semana),
+          dato('ROAS del mes', dec(k.roas), k.valor_meta != null ? `Meta reporta ${cop(k.valor_meta)}` : null, '', null, P.roas),
+          dato('Invertido en pauta', cop(k.pauta), k.ventas ? `${dec((k.pauta / k.ventas) * 100)} % de lo entregado` : null)) : null,
+        k.pedidos ? [grupo('Guías',
+          dato('Entregadas', num(k.entregados), `${num(k.unidades_entregadas)} unidades`, 'ok'), dato('En camino', num(k.camino), 'despachadas, sin cerrar'), dato('Devueltas', num(k.devueltos), k.cobro_devolucion ? `costaron ${cop(k.cobro_devolucion)}` : null, k.devueltos ? 'mal' : ''),
+          dato('Canceladas', num(k.cancelados), 'no salieron'), dato('Por despachar', num(k.pendientes), 'aún sin guía'), dato('Pedidos', num(k.pedidos), k.repetidas ? `sin contar ${num(k.repetidas)} ${k.repetidas === 1 ? 'orden repetida' : 'órdenes repetidas'}` : `${num(k.unidades)} unidades`, '', 'Un cliente con varias órdenes del mismo producto en estados distintos cuenta una sola vez.')),
+        tienda || k.pauta ? grupo('Tasas',
+          dato('Efectividad', pct(k.efectividad), 'entregadas ÷ guías', '', null, P.efectividad), dato('Devolución', pct(k.devolucion), 'devueltas ÷ guías', '', null, P.devolucion),
+          dato('Cancelación', pct(k.cancelacion), 'canceladas ÷ pedidos', '', null, P.cancelacion), dato('Confirmación', pct(k.confirmacion), 'guías ÷ pedidos'),
+          dato('Deja por unidad', cop(k.utilidad_unidad), 'ganancia real ÷ entregadas', '', null, k.pauta ? P.utilidad_unidad : null),
+          k.pauta ? dato('Flujo de caja', k.caja_conocida ? (k.dias_caja_baja ? `${num(k.dias_caja_baja)} ${k.dias_caja_baja === 1 ? 'día' : 'días'} corto` : 'Cubre') : 'Por saber', 'entregas contra pauta diaria', '', null, P.caja) : null) : null] : null);
+    }
+    // Hilo de acción: qué hacer y de qué mentor o regla sale
+    function hilo(lista) {
+      if (!lista.length) return null;
+      return h('section', { class: 'panel rent-panel' }, h('h3', null, 'Qué hacer ahora'), h('ul', { class: 'rent-sen' }, lista.map(([p, a]) => h('li', { class: a.nivel }, h('i', { 'aria-hidden': 'true' }, { ok: '✓', ojo: '!', mal: '✕' }[a.nivel]),
+        h('div', null, h('b', null, p ? `${p}: ${a.que.charAt(0).toLowerCase()}${a.que.slice(1)}` : a.que), h('span', null, a.porque), h('small', null, `Fuente: ${a.fuente}`))))));
     }
     // Mismo orden del «Estado de resultados» de los Excel de Rentabilidad del dueño
-    function estadoResultados(g, tienda) {
+    function estadoResultados(g) {
       const k = g.kpis; if (!k.pedidos && !k.pauta) return null; const bruta = k.ventas - k.proveedor;
       const fila = (t, v, cls) => h('tr', { class: cls || null }, h('th', { scope: 'row' }, t), h('td', null, cop(v)), h('td', null, k.ventas ? `${dec((v / k.ventas) * 100)} %` : '—'));
       return h('section', { class: 'panel rent-panel' }, h('h3', null, 'Estado de resultados'), h('table', { class: 'rent-pyg' },
         h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Concepto'), h('th', { scope: 'col' }, 'Valor'), h('th', { scope: 'col' }, '% de ventas'))),
         h('tbody', null, fila('Ventas entregadas', k.ventas, 'tot'), fila('Costo de mercancía', k.proveedor), fila('Utilidad bruta', bruta, 'tot'), fila('Fletes entregados', k.flete), fila('Fletes devolución', k.cobro_devolucion), fila('Facebook Ads', k.pauta),
-          fila('Utilidad', k.utilidad, 'tot ' + signo(k.utilidad)), tienda && k.apps != null ? [fila('Aplicaciones', k.apps), fila('Utilidad neta', k.estado_pyg, 'tot ' + signo(k.estado_pyg))] : null)),
-        h('p', { class: 'muted rg-nota' }, 'Mismo método de tus archivos de Rentabilidad: solo cuenta lo entregado, y las devoluciones se cobran con el flete de la guía.', tienda && k.apps == null ? ' Falta el costo de apps de este mes.' : ''));
+          fila('Utilidad', k.utilidad, 'tot ' + signo(k.utilidad)))),
+        h('p', { class: 'muted rg-nota' }, 'Mismo método de tus archivos de Rentabilidad: solo cuenta lo entregado, y las devoluciones se cobran con el flete de la guía. No incluye apps.'));
     }
+    const caj = (f) => (d) => (d.caja && d.caja.conocida ? f(d.caja) : null);
     const COLS = [
-      ['Dropi', [['Pedidos', 'pedidos', num], ['Guías', 'guias', num], ['Unid.', 'unidades', num], ['Despachado', 'despachado', cop], ['Flete', 'flete_guias', cop], ['Producto', 'proveedor_guias', cop], ['Entreg.', 'entregados', num]]],
-      ['Meta', [['Invertido', 'pauta', cop], ['Compras', 'compras_meta', num]]],
-      ['CPA', [['Meta', 'cpa_meta', cop], ['Guías', 'cpa_guia', cop], ['Real', 'cpa_real', cop]]],
-      ['Resultado', [['% pauta', (d) => (d.facturado ? d.pauta / d.facturado : null), pct], ['ROAS', 'roas', dec], ['Ganancia real', 'utilidad', cop], ['Esperada', 'utilidad_proyectada', cop], ['Ticket', 'ticket', cop]]],
+      ['Pedidos', [['Entraron', 'pedidos', num], ['Unid.', 'unidades', num], ['Con guía', 'guias', num], ['Entreg.', 'entregados', num]]],
+      ['Pauta', [['Invertido', 'pauta', cop], ['Compras', 'compras_meta', num], ['ROAS', 'roas', dec], ['CPA Meta', 'cpa_meta', cop], ['CPA guías', 'cpa_guia', cop], ['CPA real', 'cpa_real', cop]]],
+      ['¿Cumple?', [['Parámetro del CPA', 'veredicto', null]]],
+      ['Flujo de caja', [['Entró', caj((c) => c.entra), cop], ['Salió', caj((c) => c.pauta + c.devoluciones), cop], ['Quedó', caj((c) => c.neto), cop, 1]]],
+      ['Ganancia', [['Real', 'utilidad', cop, 1], ['Si se entregan', 'si_entregan', cop, 1]]],
     ];
     function tablaDias(g) {
-      const v = (d, k) => (typeof k === 'function' ? k(d) : d[k]);
-      const celdas = (d) => COLS.flatMap(([, cs]) => cs.map(([, k, f], i) => { const x = v(d, k); const gan = k === 'utilidad' || k === 'utilidad_proyectada'; return h('td', { class: (i ? '' : 'sep ') + (gan && x ? signo(x) : '') }, f(x)); }));
+      const val = (d, k) => (typeof k === 'function' ? k(d) : d[k]);
+      const celdas = (d) => COLS.flatMap(([, cs]) => cs.map(([, k, f, gan], i) => {
+        if (k === 'veredicto') { const v = d.veredicto; return h('td', { class: 'sep rent-ver' }, v ? h('em', { class: 'rv rv-' + v.estado }, `${ICO[v.estado]} ${v.texto}`) : '—'); }
+        const x = val(d, k); return h('td', { class: (i ? '' : 'sep ') + (gan && x ? signo(x) : '') }, f(x));
+      }));
+      const con = g.dias.filter((d) => d.caja && d.caja.conocida); const todos = con.length === g.dias.length; const suma = (k) => g.dias.reduce((a, d) => a + d.caja[k], 0); const p = g.parametros.cpa_meta;
+      const total = { ...g.kpis, veredicto: p ? { estado: p.estado, texto: `Mes: ${p.texto}` } : null, caja: todos && g.dias.length ? { conocida: true, entra: suma('entra'), pauta: suma('pauta'), devoluciones: suma('devoluciones'), neto: suma('neto') } : null };
       return h('section', { class: 'panel rent-panel' }, h('h3', null, 'Cuadro diario'),
         h('div', { class: 'rent-tabla', tabindex: '0', role: 'region', 'aria-label': 'Cuadro diario' }, h('table', null,
           h('thead', null, h('tr', null, h('th', { rowspan: 2, scope: 'col' }, 'Día'), COLS.map(([t, cs]) => h('th', { colspan: cs.length, class: 'grupo sep' }, t))), h('tr', null, COLS.flatMap(([, cs]) => cs.map(([t], i) => h('th', { scope: 'col', class: i ? null : 'sep' }, t))))),
-          h('tbody', null, [...g.dias].reverse().map((d) => h('tr', { class: d.pauta > 0 && !d.pedidos ? 'sin' : null }, h('th', { scope: 'row' }, dm(d.dia), d.dia === datos.hoy ? h('small', null, ' hoy') : null), celdas(d)))),
-          h('tfoot', null, h('tr', null, h('th', { scope: 'row' }, 'Total'), celdas(g.kpis))))),
-        h('p', { class: 'muted rg-nota' }, 'Cada fila son los pedidos que entraron ese día y cómo van hoy: por eso los días recientes suben a medida que se entregan.'));
+          h('tbody', null, [...g.dias].reverse().map((d) => h('tr', null, h('th', { scope: 'row' }, dm(d.dia), d.dia === datos.hoy ? h('small', null, ' hoy') : null), celdas(d)))),
+          h('tfoot', null, h('tr', null, h('th', { scope: 'row' }, 'Total'), celdas(total))))),
+        h('p', { class: 'muted rg-nota' }, 'Pedidos, pauta y ganancia van por el día en que entró el pedido. El flujo de caja va por el día en que se movió la plata: entra lo que Dropi te deja por cada entrega; salen la pauta y los fletes de devolución. Tomás: el CPA se juzga por el mes completo, no por un día.'),
+        todos ? null : h('p', { class: 'muted rg-nota' }, h('b', null, 'Flujo de caja sin completar: '), `Dropi no entrega por su conexión la fecha en que se entregó cada guía. Sube el reporte de órdenes y se llenan los días anteriores; desde el ${fmtDia(datos.base.caja_desde)} se llena solo.`));
+    }
+    // Pedido por pedido, para poder revisar cualquier cuenta
+    function tablaOrdenes(p) {
+      if (!p.ordenes.length) return null; const una = p.ordenes.length <= 3;
+      const est = { entregado: 'ok', devuelto: 'mal' };
+      return h('details', { class: 'panel rent-panel rent-ord', open: una || null }, h('summary', null, `Cuenta de cada pedido (${p.ordenes.length})`),
+        h('div', { class: 'rent-tabla', tabindex: '0', role: 'region', 'aria-label': 'Cuenta de cada pedido' }, h('table', null,
+          h('thead', null, h('tr', null, ['Día', 'Orden', 'Estado', 'Unid.', 'Venta', 'Producto', 'Flete', 'Deja'].map((x) => h('th', { scope: 'col' }, x)))),
+          h('tbody', null, p.ordenes.map((o) => h('tr', { class: o.repetida ? 'rep' : null }, h('th', { scope: 'row' }, dm(o.dia)), h('td', null, o.id), h('td', null, o.estado.toLowerCase(), o.sin_recaudo ? ' · sin recaudo' : '', o.repetida ? ' · repetida' : ''), h('td', null, num(o.unidades)), h('td', null, cop(o.total)),
+            h('td', null, cop(o.proveedor)), h('td', null, cop(o.flete), o.estimado ? '*' : ''), h('td', { class: est[o.clase] || '' }, o.clase === 'devuelto' ? cop(-o.flete) : o.clase === 'cancelado' ? cop(0) : cop(o.ganancia))))))),
+        h('p', { class: 'muted rg-nota' }, 'Deja = venta − producto − flete, antes de la pauta. Lo que sigue en camino solo entra a la ganancia cuando se entrega.', p.ordenes.some((o) => o.estimado) ? ' * Flete promedio de tus guías iguales y costo del catálogo; el reporte de Dropi los deja exactos.' : ''));
     }
     function mejorDia(g) {
       const c = DIAS.map((t, i) => { const l = g.dias.filter((d) => d.dia < datos.hoy && new Date(d.dia + 'T12:00:00Z').getUTCDay() === i); const p = l.reduce((a, d) => a + d.pedidos, 0), m = l.reduce((a, d) => a + d.pauta, 0); return { t, prom: l.length ? p / l.length : 0, cpa: p && m ? m / p : null }; });
@@ -3573,78 +3598,65 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     // ---------- Productos ----------
     const titulo = (p) => p.marca || p.nombre;
     function tarjetaProd(p) {
-      const k = p.kpis; const mal = p.senales.filter((x) => x.nivel === 'mal').length;
-      const abrir = () => abrirProducto(p.clave);
-      const f = (t, v, cls) => h('div', null, h('span', null, t), h('b', { class: cls || null }, v));
-      return h('button', { type: 'button', class: 'rent-prod', onclick: abrir },
+      const k = p.kpis; const P = p.parametros; const aparte = p.tipo === 'aparte'; const fuera = Object.values(P).filter((x) => x.estado === 'fuera').length;
+      const espera = aparte && !k.entregados && k.camino; const gan = espera ? k.si_entregan : k.utilidad;
+      const f = (t, v, par) => h('div', { class: par ? 'rpv-' + par.estado : null, title: par ? `${NOM[par.estado]}: ${par.texto} (${par.fuente})` : null }, h('span', null, t), h('b', null, v, par && par.estado !== 'curso' ? h('i', { 'aria-label': NOM[par.estado] }, ' ' + ICO[par.estado]) : null));
+      const vivas = p.ordenes.filter((o) => o.clase !== 'cancelado' && o.clase !== 'devuelto' && !o.repetida); const tot = (x) => vivas.reduce((a, o) => a + (o[x] || 0), 0);
+      return h('button', { type: 'button', class: 'rent-prod', onclick: () => abrirProducto(p.clave) },
         h('div', { class: 'rp-cab' }, imagen(p.imagen_url, ''), h('div', null, h('strong', null, titulo(p)), p.marca && p.producto_id ? h('small', null, p.nombre) : null,
-          h('div', { class: 'rp-pills' }, h('span', { class: 'pill ' + (p.pauta_activa ? 'pill-ok' : '') }, p.pauta_activa ? 'Con pauta' : 'Sin pauta'), mal ? h('span', { class: 'pill pill-mal' }, `✕ ${mal} ${mal === 1 ? 'alerta' : 'alertas'}`) : null)),
-          h('div', { class: 'rp-gan ' + signo(k.utilidad) }, h('small', null, 'Ganancia real'), h('b', null, cop(k.utilidad)))),
-        h('div', { class: 'rp-datos' }, f('CPA Meta', cop(k.cpa_meta)), f('CPA guías', cop(k.cpa_guia)), f('CPA real', cop(k.cpa_real)), f('Invertido', cop(k.pauta)), f('Unidades', num(k.unidades)), f('Confirmación', pct(k.confirmacion)), f('Devolución', pct(k.devolucion)), f('Efectividad', pct(k.efectividad))),
-        h('span', { class: 'rp-ver' }, 'Ver control diario'));
+          h('div', { class: 'rp-pills' }, h('span', { class: 'pill ' + (p.pauta_activa ? 'pill-ok' : '') }, p.pauta_activa ? 'Con pauta' : aparte ? 'Pedido aparte' : 'Pauta apagada'), !aparte && fuera ? h('span', { class: 'pill pill-mal' }, `✕ ${fuera} fuera del parámetro`) : null)),
+          h('div', { class: 'rp-gan ' + signo(gan) }, h('small', null, espera ? 'Si se entrega' : 'Ganancia real'), h('b', null, cop(gan)))),
+        aparte ? h('div', { class: 'rp-datos' }, f('Venta', cop(tot('total'))), f('Producto', cop(tot('proveedor'))), f('Flete', cop(tot('flete'))), f('Estado', k.camino ? `${num(k.camino)} en camino` : `${num(k.entregados)} ${k.entregados === 1 ? 'entregado' : 'entregados'}`))
+          : h('div', { class: 'rp-datos' }, f('CPA Meta', cop(k.cpa_meta), P.cpa_meta), f('CPA guías', cop(k.cpa_guia)), f('CPA real', cop(k.cpa_real), P.cpa_real), f('ROAS mes', dec(k.roas), P.roas), f('Entregadas', num(k.entregados)), f('En camino', num(k.camino)), f('Devueltas', num(k.devueltos)), f('Efectividad', pct(k.efectividad), P.efectividad),
+            f('Invertido', cop(k.pauta)), f('Unidades', num(k.unidades)), f('Cancelación', pct(k.cancelacion), P.cancelacion), f('Si se entregan', cop(k.si_entregan))),
+        h('span', { class: 'rp-ver' }, aparte ? 'Ver la cuenta' : 'Ver control diario'));
     }
     function pintarProducto() {
-      const p = datos.productos.find((x) => x.clave === abierto); if (!p) { dlg.close(); return; }
-      vaciar(cuerpoDlg, h('div', { class: 'rp-top' }, imagen(p.imagen_url, ''), h('div', null, h('h2', null, titulo(p)), h('p', { class: 'muted' }, [p.marca && p.producto_id ? p.nombre : null, p.producto_id ? `ID ${p.producto_id}` : 'Campaña sin enlazar a un producto de Dropi', nomMes(datos.mes)].filter(Boolean).join(' · ')))),
-        h('div', { class: 'rent-pila' }, cifras(p, false), bloqueGrafica(p), tablaDias(p), h('div', { class: 'rent-dos' }, estadoResultados(p, false), mejorDia(p)),
+      const p = datos.productos.find((x) => x.clave === abierto); if (!p) { dlg.close(); return; } const aparte = p.tipo === 'aparte';
+      vaciar(cuerpoDlg, h('div', { class: 'rp-top' }, imagen(p.imagen_url, ''), h('div', null, h('h2', null, titulo(p)), h('p', { class: 'muted' }, [p.marca && p.producto_id ? p.nombre : null, p.producto_id ? `ID ${p.producto_id}` : 'Campaña sin enlazar a un producto de Dropi', p.breakeven != null && !aparte ? `breakeven ${cop(p.breakeven)} (${p.breakeven_fuente})` : null, nomMes(datos.mes)].filter(Boolean).join(' · ')))),
+        h('div', { class: 'rent-pila' }, cifras(p, false), hilo(p.acciones.map((a) => [null, a])), aparte ? tablaOrdenes(p) : [tablaDias(p), bloqueGrafica(p), tablaOrdenes(p)], h('div', { class: 'rent-dos' }, estadoResultados(p), aparte ? null : mejorDia(p)),
           p.campanas.length ? h('details', { class: 'lista-det' }, h('summary', null, `Campañas de Meta (${p.campanas.length})`), h('ul', null, p.campanas.map((c) => h('li', null, c)))) : null));
     }
     function abrirProducto(clave) { abierto = clave; pintarProducto(); if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
 
-    // ---------- Parámetros ----------
-    let panelParam;
-    const PAR = [['cpa_base', 'CPA base'], ['cpa_guerrear', 'CPA máximo antes de apagar'], ['flete', 'Flete por guía'], ['devolucion', 'Cobro por devolución'], ['roas_min', 'ROAS mínimo semanal'], ['utilidad_min', 'Ganancia mínima por entrega'], ['dias_sin_venta', 'Días sin venta para apagar'], ['contar_sin_recaudo', 'Contar ventas sin recaudo (1 sí, 0 no)']];
-    // Reporte de órdenes de Dropi: el motor solo guarda costo y flete por guía, nada del comprador
+    // Reporte de órdenes de Dropi: el motor solo guarda costo, flete y fecha de cierre de cada guía, nada del comprador
     async function subirReporte(archivos) {
       for (const a of archivos) {
         try {
           const r = await fetch(BASE + '/api/rentabilidad/importar', { method: 'POST', body: a }); const j = await r.json().catch(() => ({}));
           if (!r.ok) throw new Error(j.mensaje || j.error || 'No se pudo leer el archivo.');
-          aviso(`Listo: costo y flete reales en ${num(j.actualizados)} pedidos.${j.sin_pedido ? ` ${num(j.sin_pedido)} del archivo son de un mes que aún no has traído.` : ''}`, 'ok');
+          aviso(`Listo: costo, flete y fecha de entrega reales en ${num(j.actualizados)} pedidos.${j.sin_pedido ? ` ${num(j.sin_pedido)} del archivo son de un mes que aún no has traído.` : ''}`, 'ok');
         } catch (e) { aviso(e.message || 'No se pudo subir el archivo.', 'error'); }
       }
       cargar();
     }
-    function abrirParam() { panelParam.hidden = false; pintarParam(); panelParam.scrollIntoView({ block: 'center' }); }
-    function pintarParam() {
-      if (!datos || panelParam.hidden) return; const kApps = 'apps_' + datos.mes; const campos = {};
-      const campo = (k, t, v) => { campos[k] = h('input', { type: 'number', min: '0', step: 'any', value: v ?? '', inputmode: 'decimal' }); return h('label', null, h('span', null, t), campos[k]); };
-      const enviar = async (e) => {
-        e.preventDefault(); const body = {};
-        for (const [k, i] of Object.entries(campos)) { const v = n(i.value); if (k === kApps) body[k] = v; else if (v != null) body[k] = v; }
-        try { await api('PUT', '/api/rentabilidad/parametros', { body }); aviso('Parámetros guardados.', 'ok'); panelParam.hidden = true; cargar(); } catch (er) { aviso(errorTexto(er) || 'No se pudo guardar.', 'error'); }
-      };
-      vaciar(panelParam, h('h3', null, 'Parámetros'), h('p', { class: 'muted rg-nota' }, 'Vienen de lo que dijo Tomás y de tu calculadora. El costo de apps es el del mes que estás viendo.'),
-        h('form', { class: 'rent-form', onsubmit: enviar }, PAR.map(([k, t]) => campo(k, t, datos.parametros[k])), campo(kApps, `Apps de ${nomMes(datos.mes)}`, datos.tienda.kpis.apps),
-          h('div', { class: 'rent-form-acc' }, h('button', { type: 'submit', class: 'btn btn-primary' }, 'Guardar'), h('button', { type: 'button', class: 'btn', onclick: () => { panelParam.hidden = true; } }, 'Cancelar'))));
-    }
-
     function pintar() {
-      const r = datos, q = r.calidad, act = r.actualizado; const activos = r.productos.filter((p) => p.activo); const otros = r.productos.filter((p) => !p.activo);
+      const r = datos, q = r.calidad, act = r.actualizado; const de = (x) => r.productos.filter((p) => p.tipo === x); const pauta = de('pauta'), aparte = de('aparte'), test = de('testeo');
       const exc = Object.entries(q.excluidos || {}).map(([k, v]) => `${v} ${k}`).join(', ');
-      if (!r.tienda.kpis.pedidos && !r.tienda.kpis.pauta) { vaciar(cont, vacio(`Sin datos de ${nomMes(r.mes)}`, 'Toca «Actualizar ahora» para traer los pedidos de Dropi y la pauta de Meta de ese mes.')); pintarParam(); return; }
-      const listaP = h('div', { class: 'rent-prods' });
-      const pintaP = () => vaciar(listaP, activos.map(tarjetaProd), verTodos ? otros.map(tarjetaProd) : null, !activos.length && !verTodos ? h('p', { class: 'muted' }, 'No hay productos con pauta ni guías en camino este mes.') : null);
-      pintaP();
-      const btnTodos = otros.length ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { verTodos = !verTodos; btnTodos.textContent = verTodos ? 'Ver solo activos' : `Ver también ${otros.length} sin actividad`; pintaP(); } }, verTodos ? 'Ver solo activos' : `Ver también ${otros.length} sin actividad`) : null;
+      if (!r.tienda.kpis.pedidos && !r.tienda.kpis.pauta) { vaciar(cont, vacio(`Sin datos de ${nomMes(r.mes)}`, 'Toca «Actualizar ahora» para traer los pedidos de Dropi y la pauta de Meta de ese mes.')); return; }
+      const seccion = (t, sub, l) => (l.length ? h('section', { class: 'rent-seccion' }, h('div', { class: 'res-head' }, h('h2', null, t), sub ? h('p', { class: 'muted' }, sub) : null), h('div', { class: 'rent-prods' }, l.map(tarjetaProd))) : null);
+      const suma = (l, k) => l.reduce((a, p) => a + p.kpis[k], 0);
       vaciar(cont, h('div', { class: 'rent-pila' },
         h('p', { class: 'muted rent-act' }, `Pedidos de Dropi: ${act.dropi ? fmtFechaHora(act.dropi) : 'sin leer'} · Pauta de Meta: ${act.meta ? fmtFechaHora(act.meta) : 'sin leer'}`, q.sin_recaudo ? ` · Incluye ${q.sin_recaudo} ventas sin recaudo` : '', exc ? ` · No se cuentan: ${exc}` : ''),
-        q.estimadas ? h('div', { class: 'aviso-suave' }, h('b', null, 'Costo y flete estimados'), ` en ${num(q.estimadas)} de ${num(q.guias)} guías: uso el costo del catálogo y ${cop(r.parametros.flete)} de flete. Los pedidos, estados, ventas y pauta sí son los reales. Sube el reporte de órdenes de Dropi (Excel) y quedan exactos.`, q.sin_costo ? ` Hay ${num(q.sin_costo)} guías sin costo en el catálogo: su ganancia sale inflada.` : '') : h('p', { class: 'muted rent-act' }, '✓ Costo y flete reales en todas las guías, tomados del reporte de Dropi.'),
-        cifras(r.tienda, true), bloqueGrafica(r.tienda),
-        h('section', { class: 'rent-seccion' }, h('div', { class: 'res-head' }, h('h2', null, 'Productos activos'), btnTodos), listaP),
-        tablaDias(r.tienda), h('div', { class: 'rent-dos' }, estadoResultados(r.tienda, true), mejorDia(r.tienda))));
-      pintarParam(); if (dlg.open && abierto) pintarProducto();
+        q.estimadas ? h('div', { class: 'aviso-suave' }, h('b', null, 'Costo y flete aún no exactos'), ` en ${num(q.estimadas)} de ${num(q.guias)} guías: uso el costo del catálogo y el flete real promedio de tus guías iguales. Ventas, estados y pauta sí son exactos. Sube el reporte de órdenes de Dropi (Excel) y queda exacto.`, q.sin_costo ? ` Hay ${num(q.sin_costo)} guías sin costo en el catálogo: su ganancia sale inflada.` : '') : h('p', { class: 'muted rent-act' }, '✓ Costo y flete reales en todas las guías, tomados del reporte de Dropi.'),
+        cifras(r.tienda, true), hilo(pauta.flatMap((p) => p.acciones.map((a) => [titulo(p), a]))), tablaDias(r.tienda), bloqueGrafica(r.tienda),
+        seccion('Productos con pauta', null, pauta),
+        seccion('Pedidos aparte, sin pauta', aparte.length ? `Dejan ${cop(suma(aparte, 'utilidad'))} entregados${suma(aparte, 'camino') ? ` y ${cop(suma(aparte, 'ganancia_camino'))} más si se entrega lo que va en camino` : ''}.` : null, aparte),
+        test.length ? h('section', { class: 'panel rent-panel' }, h('h3', null, `Testeos sin venta: ${cop(-suma(test, 'pauta'))}`), h('p', { class: 'muted rg-nota' }, 'Esta pauta ya está restada en la rentabilidad del mes.'),
+          h('ul', { class: 'rent-test' }, test.map((p) => h('li', null, h('b', null, titulo(p)), h('span', { class: 'mal' }, cop(-p.kpis.pauta)), p.acciones.map((a) => h('small', null, `${a.que}. ${a.porque} (${a.fuente})`)))))) : null,
+        h('div', { class: 'rent-dos' }, estadoResultados(r.tienda), mejorDia(r.tienda))));
+      if (dlg.open && abierto) pintarProducto();
     }
     function montar(root) {
       ctl = controlTrabajo({ clave: 'rentabilidad', ruta: '/api/rentabilidad/actualizar', texto: 'Actualizar ahora', trabajando: 'Leyendo pedidos de Dropi y pauta de Meta Ads (solo lectura)', cuerpo: () => ({ mes }),
         alTerminar: () => { aviso('Rentabilidad actualizada.', 'ok'); if (S.tab === 'rentabilidad') cargar(); else if (S.vistas.rentabilidad) S.vistas.rentabilidad.sucia = true; } });
       const ops = []; let [a, m] = mes.split('-').map(Number); while (ops.length < 12) { ops.push(`${a}-${String(m).padStart(2, '0')}`); if (!--m) { m = 12; a--; } }
       selMes = h('select', { 'aria-label': 'Mes', class: 'rent-mes', onchange: () => { mes = selMes.value; if (dlg.open) dlg.close(); cargar(); } }, ops.map((o) => h('option', { value: o }, nomMes(o))));
-      panelParam = h('section', { class: 'panel rent-panel', hidden: true }); cont = h('div');
+      cont = h('div');
       const arch = h('input', { type: 'file', accept: '.xlsx', multiple: true, hidden: true, 'aria-label': 'Reporte de órdenes de Dropi', onchange: () => { const l = [...arch.files]; arch.value = ''; if (l.length) subirReporte(l); } });
-      const btnXls = h('button', { type: 'button', class: 'btn', title: 'Reporte de órdenes de Dropi en Excel: pone el costo y el flete reales de cada guía', onclick: () => arch.click() }, 'Subir reporte de Dropi');
+      const btnXls = h('button', { type: 'button', class: 'btn', title: 'Reporte de órdenes de Dropi en Excel: pone el costo, el flete y la fecha de entrega reales de cada guía', onclick: () => arch.click() }, 'Subir reporte de Dropi');
       root.append(h('div', { class: 'view-head' }, h('div', null, h('h1', null, 'Rentabilidad'), h('p', null, 'Lo que de verdad deja la tienda y cada producto, día por día. Se llena sola: Dropi cada hora y Meta Ads en la mañana y en la noche.')),
-        h('div', { class: 'rent-acc' }, selMes, btnXls, arch, h('button', { type: 'button', class: 'btn', onclick: () => { if (panelParam.hidden) abrirParam(); else panelParam.hidden = true; } }, 'Parámetros'), ctl.btn)), ctl.prog, panelParam, cont);
+        h('div', { class: 'rent-acc' }, selMes, btnXls, arch, ctl.btn)), ctl.prog, cont);
     }
     async function cargar() {
       if (ctrl) ctrl.abort(); ctrl = new AbortController(); const mi = ctrl;
