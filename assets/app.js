@@ -285,6 +285,7 @@
     if ($('#ficha').open) $('#ficha').close();
     if ($('#analisis').open) $('#analisis').close();
     if ($('#tienda-modal').open) $('#tienda-modal').close();
+    if ($('#rent-modal').open) $('#rent-modal').close();
   }
   function pintarEstado() {
     const usb = $('#usb'); const est = S.estado;
@@ -364,7 +365,7 @@
   }
 
   // ================= Navegación =================
-  const TABS = ['inicio', 'buscar', 'analizados', 'testeados', 'tiendas']; // 18 dic: Novedades vive en Inicio
+  const TABS = ['inicio', 'buscar', 'analizados', 'testeados', 'tiendas', 'rentabilidad']; // 18 dic: Novedades vive en Inicio
   function irASeccion(sel) { const el = $(sel); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 150, behavior: 'smooth' }); }
   function tabDeHash() { const t = location.hash.replace('#', '').split('/')[0]; return TABS.includes(t) ? t : null; }
   function mostrarTab(tab, forzar = false) {
@@ -3379,8 +3380,287 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     return { montar, cargar };
   })();
 
+  // ================= Rentabilidad (23 dic): control diario del mes, de la tienda y por producto =================
+  const Rentabilidad = (() => {
+    let cont, ctrl, ctl, selMes, datos = null, abierto = null, verTodos = false;
+    let mes = diaBogota().slice(0, 7);
+    const dlg = $('#rent-modal'); const cuerpoDlg = $('#rent-modal-body');
+    $('#rent-modal-cerrar').addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', () => { if (!dlg.open) abierto = null; });
+
+    const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const nomMes = (m) => `${MESES_L[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
+    const dm = (d) => `${+d.slice(8, 10)} ${MESES[+d.slice(5, 7) - 1]}`;
+    const pct = (v) => (n(v) == null ? '—' : `${Math.round(v * 100)} %`);
+    const dec = (v) => (n(v) == null ? '—' : Number(v).toFixed(1).replace('.', ','));
+    const corto = (v) => { const a = Math.abs(v); const sg = v < 0 ? '−' : ''; return a >= 1e6 ? `${sg}$${dec(a / 1e6)}M` : a >= 1000 ? `${sg}$${Math.round(a / 1000)}k` : `${sg}$${Math.round(a)}`; };
+    const signo = (v) => (n(v) == null ? '' : v < 0 ? 'mal' : 'ok');
+
+    // clave, nombre, tipo, forma, equilibrio que le toca, explicación
+    const VISTAS_G = [
+      ['cpa_guia', 'CPA guías', 'cop', 'linea', 'guia', 'Pauta del día ÷ guías que salieron de los pedidos de ese día.'],
+      ['cpa_meta', 'CPA Meta', 'cop', 'linea', 'pedido', 'Pauta del día ÷ compras que reporta Meta.'],
+      ['cpa_real', 'CPA real', 'cop', 'linea', 'real', 'Pauta del día ÷ pedidos entregados. Los últimos días salen altos porque sus guías siguen en camino.'],
+      ['cpa_pedido', 'CPA pedidos', 'cop', 'linea', 'pedido', 'Pauta del día ÷ pedidos que entraron a Dropi.'],
+      ['pauta', 'Invertido', 'cop', 'barra', null, 'Lo que gastó Meta Ads cada día.'],
+      ['utilidad_proyectada', 'Ganancia esperada', 'cop', 'barra', null, 'Ganancia de los pedidos de ese día: lo entregado cuenta completo y lo que va en camino, según tu efectividad.'],
+      ['utilidad', 'Ganancia real', 'cop', 'barra', null, 'Solo lo ya entregado, menos devoluciones y pauta. Los últimos días salen en rojo hasta que se entreguen.'],
+      ['despachado', 'Despachado', 'cop', 'barra', null, 'Valor de venta de las guías de los pedidos de ese día.'],
+      ['unidades', 'Unidades', 'num', 'barra', null, 'Unidades pedidas, sin contar cancelados.'],
+    ];
+    const fmtV = (tipo) => (tipo === 'cop' ? cop : num);
+
+    // ---------- Gráfica: una sola serie y un solo eje; el equilibrio va en líneas punteadas ----------
+    function grafica(g, vista) {
+      const [clave, nombre, tipo, forma, eqk] = vista;
+      const caja = h('div', { class: 'rg-caja' }); const tip = h('div', { class: 'rg-tip', hidden: true });
+      const lienzo = h('div', { class: 'rg-lienzo' }); caja.append(lienzo, tip);
+      const dias = g.dias; const vals = dias.map((d) => n(d[clave])); const f = fmtV(tipo);
+      const eq = eqk && g.equilibrio ? [['Equilibrio 70 %', n(g.equilibrio['70'][eqk])], ['Equilibrio 75 %', n(g.equilibrio['75'][eqk])]].filter((x) => x[1] != null && x[1] > 0) : [];
+      const dibujar = (W) => {
+        const H = W < 560 ? 250 : 300, izq = 50, der = eq.length && W >= 560 ? 142 : 14, arr = 26, aba = 28;
+        const cw = W - izq - der, ch = H - arr - aba; const paso = cw / Math.max(1, dias.length);
+        const con = vals.filter((v) => v != null);
+        // un día atípico no puede aplastar la gráfica: en los CPA el eje llega a 2,5 veces el equilibrio y el punto se marca ▲
+        let max = Math.max(1, ...con, ...eq.map((x) => x[1])); const min = Math.min(0, ...con);
+        if (eq.length) max = Math.min(max, eq[1] ? eq[1][1] * 2.5 : eq[0][1] * 2.5);
+        const bruto = (max - min) / 4; const p10 = 10 ** Math.floor(Math.log10(bruto || 1));
+        const salto = Math.max(tipo === 'num' ? 1 : 0, [1, 2, 2.5, 5, 10].map((k) => k * p10).find((k) => k >= bruto) || bruto);
+        const alto = Math.ceil(max / salto) * salto, bajo = Math.floor(min / salto) * salto;
+        const y = (v) => arr + ch - ((Math.min(v, alto) - bajo) / (alto - bajo)) * ch; const x = (i) => izq + paso * (i + 0.5);
+        const kids = []; const eje = tipo === 'cop' ? corto : num;
+        for (let v = bajo; v <= alto + salto / 2; v += salto) kids.push(s('line', { x1: izq, x2: W - der, y1: y(v), y2: y(v), class: Math.abs(v) < salto / 100 ? 'rg-base' : 'rg-rej' }), s('text', { x: izq - 7, y: y(v) + 4, class: 'rg-eje', 'text-anchor': 'end' }, eje(v)));
+        const cada = Math.ceil(34 / paso);
+        dias.forEach((d, i) => { if (i % cada === 0) kids.push(s('text', { x: x(i), y: H - 8, class: 'rg-eje', 'text-anchor': 'middle' }, paso * cada > 46 ? dm(d.dia) : +d.dia.slice(8, 10))); });
+        const juntas = eq.length === 2 && Math.abs(y(eq[0][1]) - y(eq[1][1])) < 28;
+        eq.forEach(([t, v], i) => {
+          kids.push(s('line', { x1: izq, x2: W - der, y1: y(v), y2: y(v), class: 'rg-eq rg-eq' + i }));
+          if (der > 50) kids.push(s('text', { x: W - der + 8, y: y(v) + (juntas ? (i ? -8 : 12) : 4), class: 'rg-eqt' }, `${t.replace('Equilibrio', 'Equil.')} · ${corto(v)}`));
+        });
+        const rotulos = paso >= 36; const ult = vals.reduce((a, v, i) => (v != null ? i : a), -1); const mayor = vals.indexOf(Math.max(...con));
+        const rotula = (i) => rotulos || i === ult || i === mayor;
+        if (forma === 'linea') {
+          let tramo = []; const cerrar = () => { if (tramo.length > 1) kids.push(s('polyline', { points: tramo.join(' '), class: 'rg-linea' })); tramo = []; };
+          vals.forEach((v, i) => { if (v == null) { if (dias[i].pauta > 0) cerrar(); return; } tramo.push(`${x(i)},${y(v)}`); }); cerrar();
+          vals.forEach((v, i) => {
+            if (v == null) { if (dias[i].pauta > 0) kids.push(s('text', { x: x(i), y: arr + ch - 6, class: 'rg-sin', 'text-anchor': 'middle' }, rotulos ? (clave === 'cpa_real' ? 'sin entr.' : clave === 'cpa_guia' ? 'sin guía' : 'sin ped.') : '×')); return; }
+            kids.push(s('circle', { cx: x(i), cy: y(v), r: 4.5, class: 'rg-pto' }));
+            if (rotula(i) || v > alto) kids.push(s('text', { x: x(i), y: Math.max(12, y(v) - 10), class: 'rg-num', 'text-anchor': 'middle' }, (v > alto ? '▲ ' : '') + eje(v)));
+          });
+        } else {
+          const bw = Math.min(24, paso * 0.66);
+          vals.forEach((v, i) => {
+            if (!v) return; const hh = Math.max(1.5, Math.abs(y(v) - y(0))); const r = Math.min(4, bw / 2, hh); const x0 = x(i) - bw / 2; const b = y(0);
+            const dd = v > 0 ? `M${x0},${b}v${-(hh - r)}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}v${hh - r}z` : `M${x0},${b}v${hh - r}q0,${r} ${r},${r}h${bw - 2 * r}q${r},0 ${r},${-r}v${-(hh - r)}z`;
+            kids.push(s('path', { d: dd, class: v < 0 ? 'rg-bar neg' : 'rg-bar' }));
+            if (rotula(i)) kids.push(s('text', { x: x(i), y: v > 0 ? b - hh - 6 : b + hh + 13, class: 'rg-num', 'text-anchor': 'middle' }, eje(v)));
+          });
+        }
+        const guia = s('line', { y1: arr, y2: arr + ch, class: 'rg-guia', visibility: 'hidden' }); kids.push(guia);
+        const svg = s('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', tabindex: '0', 'aria-label': `${nombre} por día. La tabla de abajo tiene todos los valores.` }, kids);
+        let actual = -1;
+        const mostrar = (i) => {
+          if (i < 0 || i >= dias.length) return; actual = i; const d = dias[i];
+          guia.setAttribute('x1', x(i)); guia.setAttribute('x2', x(i)); guia.setAttribute('visibility', 'visible');
+          const lin = (t, v) => h('div', null, h('span', null, t), h('b', null, v));
+          vaciar(tip, h('strong', null, fmtDia(d.dia, true)), clave.startsWith('cpa') ? null : lin(nombre, vals[i] == null ? '—' : f(vals[i])),
+            lin('CPA Meta', cop(d.cpa_meta)), lin('CPA guías', cop(d.cpa_guia)), lin('CPA real', cop(d.cpa_real)), lin('CPA pedidos', cop(d.cpa_pedido)), lin('Invertido', cop(d.pauta)),
+            lin('Pedidos · guías', `${num(d.pedidos)} · ${num(d.guias)}`), lin('Entregados', num(d.entregados)));
+          tip.hidden = false; const tw = tip.offsetWidth; const izqTip = x(i) + 14 + tw > W ? x(i) - tw - 14 : x(i) + 14;
+          tip.style.left = Math.max(0, izqTip) + 'px'; tip.style.top = '12px';
+        };
+        const ocultar = () => { tip.hidden = true; actual = -1; guia.setAttribute('visibility', 'hidden'); };
+        svg.addEventListener('pointermove', (e) => { const r = svg.getBoundingClientRect(); const i = Math.max(0, Math.min(dias.length - 1, Math.floor((e.clientX - r.left - izq) / paso))); if (i !== actual) mostrar(i); });
+        svg.addEventListener('pointerleave', ocultar); svg.addEventListener('blur', ocultar);
+        svg.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); mostrar(actual < 0 ? dias.length - 1 : Math.max(0, Math.min(dias.length - 1, actual + (e.key === 'ArrowRight' ? 1 : -1)))); } });
+        vaciar(lienzo, con.length ? svg : h('p', { class: 'muted rg-vacia' }, 'Todavía no hay datos para esta gráfica en el mes.'));
+      };
+      let ancho = 0;
+      new ResizeObserver(() => { const w = Math.floor(caja.clientWidth); if (w > 200 && w !== ancho) { ancho = w; tip.hidden = true; dibujar(w); } }).observe(caja);
+      return caja;
+    }
+    function tendencia(g, clave) { // promedio de los últimos 3 días cerrados con pauta contra los 3 anteriores
+      const den = { cpa_guia: 'guias', cpa_meta: 'compras_meta', cpa_real: 'entregados', cpa_pedido: 'pedidos' }[clave]; if (!den || clave === 'cpa_real') return null;
+      const c = g.dias.filter((d) => d.pauta > 0 && d.dia < datos.hoy); if (c.length < 6) return null;
+      const cpa = (l) => { const q = l.reduce((a, d) => a + d[den], 0); return q ? l.reduce((a, d) => a + d.pauta, 0) / q : null; };
+      const a = cpa(c.slice(-6, -3)), b = cpa(c.slice(-3)); if (b == null) return h('span', { class: 'pill pill-mal' }, 'últimos 3 días sin resultados');
+      if (a == null) return null; const v = b / a - 1; if (Math.abs(v) < 0.08) return h('span', { class: 'pill' }, '● estable');
+      return h('span', { class: 'pill ' + (v > 0 ? 'pill-mal' : 'pill-ok'), title: `Últimos 3 días ${cop(b)}, los 3 anteriores ${cop(a)}` }, v > 0 ? '▲ subiendo' : '▼ bajando');
+    }
+    function bloqueGrafica(g) {
+      const zona = h('div'); const nota = h('p', { class: 'muted rg-nota' }); const tend = h('span'); const tit = h('h3');
+      const chips = h('div', { class: 'rg-chips', role: 'group', 'aria-label': 'Qué ver en la gráfica' });
+      const pinta = (k) => {
+        const v = VISTAS_G.find((x) => x[0] === k) || VISTAS_G[0]; guardar('rentGrafica', v[0]);
+        chips.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === v[0])));
+        vaciar(tit, `${v[1]} por día`); vaciar(tend, tendencia(g, v[0])); vaciar(zona, grafica(g, v));
+        const sin = g.dias.filter((d) => d.pauta > 0 && !d.pedidos);
+        const eq = v[4] && g.equilibrio;
+        vaciar(nota, v[5], eq ? ` Equilibrio (con 70 % y 75 % de entrega): por encima de ${cop(g.equilibrio['70'][v[4]])} y ${cop(g.equilibrio['75'][v[4]])} pierdes.` : '',
+          v[4] && sin.length ? [h('br'), h('b', null, 'Con pauta y sin pedidos: '), sin.map((d) => `${dm(d.dia)} (${cop(d.pauta)})`).join(' · ')] : null);
+      };
+      VISTAS_G.forEach(([k, t]) => chips.append(h('button', { type: 'button', class: 'chip', dataset: { k }, onclick: () => pinta(k) }, t)));
+      pinta(leer('rentGrafica', 'cpa_guia'));
+      return h('section', { class: 'panel rent-panel' }, h('div', { class: 'rg-cab' }, tit, tend), chips, zona, nota);
+    }
+
+    // ---------- Cifras ----------
+    const dato = (t, v, sub, cls, ayuda) => h('div', { class: 'rk' + (cls ? ' ' + cls : ''), title: ayuda || null }, h('span', null, t), h('b', null, v), sub ? h('small', null, sub) : null);
+    function cifras(g, tienda) {
+      const k = g.kpis, eq = g.equilibrio; const lim = (c) => (eq ? eq.actual[c] : null);
+      const cpa = (t, v, c, ayuda, valor) => { const l = lim(c); const pv = v != null && valor ? ` · ${dec((k.pauta / valor) * 100)} % de la venta` : ''; return dato(t, cop(v), l == null ? 'sin equilibrio aún' : v == null ? `equilibrio ${cop(l)}` : v <= l ? `✓ deja, equilibrio ${cop(l)}${pv}` : `✕ pierde, equilibrio ${cop(l)}${pv}`, v == null || l == null ? '' : v <= l ? 'ok' : 'mal', ayuda); };
+      return [
+        h('section', { class: 'panel rent-panel' },
+          h('div', { class: 'rent-hero' },
+            h('div', { class: 'rent-real ' + signo(k.utilidad) }, h('span', null, tienda ? `Rentabilidad real de ${nomMes(datos.mes)} a hoy` : 'Ganancia real del mes a hoy'), h('b', null, cop(k.utilidad)),
+              h('small', null, `Entregado ${cop(k.ventas)} − producto ${cop(k.proveedor)} − fletes ${cop(k.flete)} − devoluciones ${cop(k.cobro_devolucion)} − pauta ${cop(k.pauta)}`)),
+            h('div', { class: 'rent-kpis' },
+              dato('Ganancia esperada', cop(k.utilidad_proyectada), `con ${num(k.camino)} guías en camino`, signo(k.utilidad_proyectada), 'Suma lo entregado y lo que falta por entregar según tu efectividad de este mes y el anterior.'),
+              dato('Invertido en pauta', cop(k.pauta), `ROAS ${dec(k.roas)} · entregado ${dec(k.roas_real)}`),
+              dato('Valor despachado', cop(k.despachado), `${num(k.guias)} guías`),
+              dato('Unidades', num(k.unidades), `${num(k.unidades_entregadas)} entregadas`),
+              dato('Utilidad por pedido', cop(k.utilidad_pedido), `de ${num(k.pedidos)} pedidos`, signo(k.utilidad_pedido)),
+              dato('Margen', pct(k.margen), `ticket ${cop(k.ticket)}`, signo(k.margen)),
+              tienda ? (k.apps == null ? h('div', { class: 'rk' }, h('span', null, 'Después de apps'), h('button', { type: 'button', class: 'btn-link', onclick: abrirParam }, 'Poner costo de apps'))
+                : dato('Después de apps', cop(k.estado_pyg), `apps ${cop(k.apps)}`, signo(k.estado_pyg)))
+                : dato('Deja por entrega', cop(k.utilidad_unidad), `mínimo ${cop(datos.parametros.utilidad_min)}`, k.utilidad_unidad == null ? '' : k.utilidad_unidad >= datos.parametros.utilidad_min ? 'ok' : 'mal')))),
+        h('div', { class: 'rent-dos' },
+          h('section', { class: 'panel rent-panel' }, h('h3', null, 'Costo por venta (CPA)'), h('div', { class: 'rent-kpis' },
+            cpa('CPA Meta', k.cpa_meta, 'pedido', 'Pauta ÷ compras que dice Meta'), cpa('CPA pedidos', k.cpa_pedido, 'pedido', 'Pauta ÷ pedidos que entraron', k.valor_pedidos),
+            cpa('CPA guías', k.cpa_guia, 'guia', 'Pauta ÷ pedidos con guía', k.despachado), cpa('CPA real', k.cpa_real, 'real', 'Pauta ÷ pedidos entregados', k.ventas)),
+            eq ? h('p', { class: 'muted rg-nota' }, `Este equilibrio usa ${eq.medida ? 'tu efectividad' : 'una efectividad supuesta'} (${pct(eq.efectividad_usada)}). En la gráfica ves uno más exigente, con 70 % y 75 % de entrega.`) : null),
+          h('section', { class: 'panel rent-panel' }, h('h3', null, 'Pedidos y entrega'), h('div', { class: 'rent-kpis' },
+            dato('Confirmación', pct(k.confirmacion), `${num(k.guias)} de ${num(k.pedidos)} pedidos`), dato('Cancelación', pct(k.cancelacion), `${num(k.cancelados)} cancelados`),
+            dato('Devolución', pct(k.devolucion), `${num(k.devueltos)} devueltos`), dato('Efectividad', pct(k.efectividad), `${num(k.entregados)} entregados, ${num(k.camino)} en camino`, '', 'Entregados ÷ guías. Sube a medida que se cierran las guías en camino.')),
+            eq && eq.efectividad_minima != null && eq.medida ? h('p', { class: 'muted rg-nota' }, `Tu efectividad de guías cerradas (este mes y el anterior) es ${pct(eq.efectividad_usada)}. Con tu CPA actual necesitas mínimo ${pct(eq.efectividad_minima)} para no perder.`) : null)),
+        g.senales.length ? h('section', { class: 'panel rent-panel' }, h('h3', null, 'Parámetros de Tomás'), h('ul', { class: 'rent-sen' }, g.senales.map((x) => h('li', { class: x.nivel }, h('i', { 'aria-hidden': 'true' }, { ok: '✓', ojo: '!', mal: '✕' }[x.nivel]), h('div', null, h('b', null, x.titulo), h('span', null, x.detalle)))))) : null,
+      ];
+    }
+    // Mismo orden del «Estado de resultados» de los Excel de Rentabilidad del dueño
+    function estadoResultados(g, tienda) {
+      const k = g.kpis; if (!k.pedidos && !k.pauta) return null; const bruta = k.ventas - k.proveedor;
+      const fila = (t, v, cls) => h('tr', { class: cls || null }, h('th', { scope: 'row' }, t), h('td', null, cop(v)), h('td', null, k.ventas ? `${dec((v / k.ventas) * 100)} %` : '—'));
+      return h('section', { class: 'panel rent-panel' }, h('h3', null, 'Estado de resultados'), h('table', { class: 'rent-pyg' },
+        h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Concepto'), h('th', { scope: 'col' }, 'Valor'), h('th', { scope: 'col' }, '% de ventas'))),
+        h('tbody', null, fila('Ventas entregadas', k.ventas, 'tot'), fila('Costo de mercancía', k.proveedor), fila('Utilidad bruta', bruta, 'tot'), fila('Fletes entregados', k.flete), fila('Fletes devolución', k.cobro_devolucion), fila('Facebook Ads', k.pauta),
+          fila('Utilidad', k.utilidad, 'tot ' + signo(k.utilidad)), tienda && k.apps != null ? [fila('Aplicaciones', k.apps), fila('Utilidad neta', k.estado_pyg, 'tot ' + signo(k.estado_pyg))] : null)),
+        h('p', { class: 'muted rg-nota' }, 'Mismo método de tus archivos de Rentabilidad: solo cuenta lo entregado, y las devoluciones se cobran con el flete de la guía.', tienda && k.apps == null ? ' Falta el costo de apps de este mes.' : ''));
+    }
+    const COLS = [
+      ['Dropi', [['Pedidos', 'pedidos', num], ['Guías', 'guias', num], ['Unid.', 'unidades', num], ['Despachado', 'despachado', cop], ['Flete', 'flete_guias', cop], ['Producto', 'proveedor_guias', cop], ['Entreg.', 'entregados', num]]],
+      ['Meta', [['Invertido', 'pauta', cop], ['Compras', 'compras_meta', num]]],
+      ['CPA', [['Meta', 'cpa_meta', cop], ['Guías', 'cpa_guia', cop], ['Real', 'cpa_real', cop]]],
+      ['Resultado', [['% pauta', (d) => (d.facturado ? d.pauta / d.facturado : null), pct], ['ROAS', 'roas', dec], ['Ganancia real', 'utilidad', cop], ['Esperada', 'utilidad_proyectada', cop], ['Ticket', 'ticket', cop]]],
+    ];
+    function tablaDias(g) {
+      const v = (d, k) => (typeof k === 'function' ? k(d) : d[k]);
+      const celdas = (d) => COLS.flatMap(([, cs]) => cs.map(([, k, f], i) => { const x = v(d, k); const gan = k === 'utilidad' || k === 'utilidad_proyectada'; return h('td', { class: (i ? '' : 'sep ') + (gan && x ? signo(x) : '') }, f(x)); }));
+      return h('section', { class: 'panel rent-panel' }, h('h3', null, 'Cuadro diario'),
+        h('div', { class: 'rent-tabla', tabindex: '0', role: 'region', 'aria-label': 'Cuadro diario' }, h('table', null,
+          h('thead', null, h('tr', null, h('th', { rowspan: 2, scope: 'col' }, 'Día'), COLS.map(([t, cs]) => h('th', { colspan: cs.length, class: 'grupo sep' }, t))), h('tr', null, COLS.flatMap(([, cs]) => cs.map(([t], i) => h('th', { scope: 'col', class: i ? null : 'sep' }, t))))),
+          h('tbody', null, [...g.dias].reverse().map((d) => h('tr', { class: d.pauta > 0 && !d.pedidos ? 'sin' : null }, h('th', { scope: 'row' }, dm(d.dia), d.dia === datos.hoy ? h('small', null, ' hoy') : null), celdas(d)))),
+          h('tfoot', null, h('tr', null, h('th', { scope: 'row' }, 'Total'), celdas(g.kpis))))),
+        h('p', { class: 'muted rg-nota' }, 'Cada fila son los pedidos que entraron ese día y cómo van hoy: por eso los días recientes suben a medida que se entregan.'));
+    }
+    function mejorDia(g) {
+      const c = DIAS.map((t, i) => { const l = g.dias.filter((d) => d.dia < datos.hoy && new Date(d.dia + 'T12:00:00Z').getUTCDay() === i); const p = l.reduce((a, d) => a + d.pedidos, 0), m = l.reduce((a, d) => a + d.pauta, 0); return { t, prom: l.length ? p / l.length : 0, cpa: p && m ? m / p : null }; });
+      const orden = [...c.slice(1), c[0]]; const mx = Math.max(...c.map((x) => x.prom)); if (!mx) return null;
+      return h('section', { class: 'panel rent-panel' }, h('h3', null, 'Mejor día de la semana'), h('p', { class: 'muted rg-nota' }, 'Pedidos promedio por día y CPA de pedidos.'),
+        h('div', { class: 'rent-sem' }, orden.map((x) => h('div', null, h('span', null, x.t), h('i', null, h('u', { style: { width: `${(x.prom / mx) * 100}%` } })), h('b', null, dec(x.prom)), h('small', null, x.cpa ? cop(x.cpa) : '—')))));
+    }
+
+    // ---------- Productos ----------
+    const titulo = (p) => p.marca || p.nombre;
+    function tarjetaProd(p) {
+      const k = p.kpis; const mal = p.senales.filter((x) => x.nivel === 'mal').length;
+      const abrir = () => abrirProducto(p.clave);
+      const f = (t, v, cls) => h('div', null, h('span', null, t), h('b', { class: cls || null }, v));
+      return h('button', { type: 'button', class: 'rent-prod', onclick: abrir },
+        h('div', { class: 'rp-cab' }, imagen(p.imagen_url, ''), h('div', null, h('strong', null, titulo(p)), p.marca && p.producto_id ? h('small', null, p.nombre) : null,
+          h('div', { class: 'rp-pills' }, h('span', { class: 'pill ' + (p.pauta_activa ? 'pill-ok' : '') }, p.pauta_activa ? 'Con pauta' : 'Sin pauta'), mal ? h('span', { class: 'pill pill-mal' }, `✕ ${mal} ${mal === 1 ? 'alerta' : 'alertas'}`) : null)),
+          h('div', { class: 'rp-gan ' + signo(k.utilidad) }, h('small', null, 'Ganancia real'), h('b', null, cop(k.utilidad)))),
+        h('div', { class: 'rp-datos' }, f('CPA Meta', cop(k.cpa_meta)), f('CPA guías', cop(k.cpa_guia)), f('CPA real', cop(k.cpa_real)), f('Invertido', cop(k.pauta)), f('Unidades', num(k.unidades)), f('Confirmación', pct(k.confirmacion)), f('Devolución', pct(k.devolucion)), f('Efectividad', pct(k.efectividad))),
+        h('span', { class: 'rp-ver' }, 'Ver control diario'));
+    }
+    function pintarProducto() {
+      const p = datos.productos.find((x) => x.clave === abierto); if (!p) { dlg.close(); return; }
+      vaciar(cuerpoDlg, h('div', { class: 'rp-top' }, imagen(p.imagen_url, ''), h('div', null, h('h2', null, titulo(p)), h('p', { class: 'muted' }, [p.marca && p.producto_id ? p.nombre : null, p.producto_id ? `ID ${p.producto_id}` : 'Campaña sin enlazar a un producto de Dropi', nomMes(datos.mes)].filter(Boolean).join(' · ')))),
+        h('div', { class: 'rent-pila' }, cifras(p, false), bloqueGrafica(p), tablaDias(p), h('div', { class: 'rent-dos' }, estadoResultados(p, false), mejorDia(p)),
+          p.campanas.length ? h('details', { class: 'lista-det' }, h('summary', null, `Campañas de Meta (${p.campanas.length})`), h('ul', null, p.campanas.map((c) => h('li', null, c)))) : null));
+    }
+    function abrirProducto(clave) { abierto = clave; pintarProducto(); if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
+
+    // ---------- Parámetros ----------
+    let panelParam;
+    const PAR = [['cpa_base', 'CPA base'], ['cpa_guerrear', 'CPA máximo antes de apagar'], ['flete', 'Flete por guía'], ['devolucion', 'Cobro por devolución'], ['roas_min', 'ROAS mínimo semanal'], ['utilidad_min', 'Ganancia mínima por entrega'], ['dias_sin_venta', 'Días sin venta para apagar'], ['contar_sin_recaudo', 'Contar ventas sin recaudo (1 sí, 0 no)']];
+    // Reporte de órdenes de Dropi: el motor solo guarda costo y flete por guía, nada del comprador
+    async function subirReporte(archivos) {
+      for (const a of archivos) {
+        try {
+          const r = await fetch(BASE + '/api/rentabilidad/importar', { method: 'POST', body: a }); const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.mensaje || j.error || 'No se pudo leer el archivo.');
+          aviso(`Listo: costo y flete reales en ${num(j.actualizados)} pedidos.${j.sin_pedido ? ` ${num(j.sin_pedido)} del archivo son de un mes que aún no has traído.` : ''}`, 'ok');
+        } catch (e) { aviso(e.message || 'No se pudo subir el archivo.', 'error'); }
+      }
+      cargar();
+    }
+    function abrirParam() { panelParam.hidden = false; pintarParam(); panelParam.scrollIntoView({ block: 'center' }); }
+    function pintarParam() {
+      if (!datos || panelParam.hidden) return; const kApps = 'apps_' + datos.mes; const campos = {};
+      const campo = (k, t, v) => { campos[k] = h('input', { type: 'number', min: '0', step: 'any', value: v ?? '', inputmode: 'decimal' }); return h('label', null, h('span', null, t), campos[k]); };
+      const enviar = async (e) => {
+        e.preventDefault(); const body = {};
+        for (const [k, i] of Object.entries(campos)) { const v = n(i.value); if (k === kApps) body[k] = v; else if (v != null) body[k] = v; }
+        try { await api('PUT', '/api/rentabilidad/parametros', { body }); aviso('Parámetros guardados.', 'ok'); panelParam.hidden = true; cargar(); } catch (er) { aviso(errorTexto(er) || 'No se pudo guardar.', 'error'); }
+      };
+      vaciar(panelParam, h('h3', null, 'Parámetros'), h('p', { class: 'muted rg-nota' }, 'Vienen de lo que dijo Tomás y de tu calculadora. El costo de apps es el del mes que estás viendo.'),
+        h('form', { class: 'rent-form', onsubmit: enviar }, PAR.map(([k, t]) => campo(k, t, datos.parametros[k])), campo(kApps, `Apps de ${nomMes(datos.mes)}`, datos.tienda.kpis.apps),
+          h('div', { class: 'rent-form-acc' }, h('button', { type: 'submit', class: 'btn btn-primary' }, 'Guardar'), h('button', { type: 'button', class: 'btn', onclick: () => { panelParam.hidden = true; } }, 'Cancelar'))));
+    }
+
+    function pintar() {
+      const r = datos, q = r.calidad, act = r.actualizado; const activos = r.productos.filter((p) => p.activo); const otros = r.productos.filter((p) => !p.activo);
+      const exc = Object.entries(q.excluidos || {}).map(([k, v]) => `${v} ${k}`).join(', ');
+      if (!r.tienda.kpis.pedidos && !r.tienda.kpis.pauta) { vaciar(cont, vacio(`Sin datos de ${nomMes(r.mes)}`, 'Toca «Actualizar ahora» para traer los pedidos de Dropi y la pauta de Meta de ese mes.')); pintarParam(); return; }
+      const listaP = h('div', { class: 'rent-prods' });
+      const pintaP = () => vaciar(listaP, activos.map(tarjetaProd), verTodos ? otros.map(tarjetaProd) : null, !activos.length && !verTodos ? h('p', { class: 'muted' }, 'No hay productos con pauta ni guías en camino este mes.') : null);
+      pintaP();
+      const btnTodos = otros.length ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { verTodos = !verTodos; btnTodos.textContent = verTodos ? 'Ver solo activos' : `Ver también ${otros.length} sin actividad`; pintaP(); } }, verTodos ? 'Ver solo activos' : `Ver también ${otros.length} sin actividad`) : null;
+      vaciar(cont, h('div', { class: 'rent-pila' },
+        h('p', { class: 'muted rent-act' }, `Pedidos de Dropi: ${act.dropi ? fmtFechaHora(act.dropi) : 'sin leer'} · Pauta de Meta: ${act.meta ? fmtFechaHora(act.meta) : 'sin leer'}`, q.sin_recaudo ? ` · Incluye ${q.sin_recaudo} ventas sin recaudo` : '', exc ? ` · No se cuentan: ${exc}` : ''),
+        q.estimadas ? h('div', { class: 'aviso-suave' }, h('b', null, 'Costo y flete estimados'), ` en ${num(q.estimadas)} de ${num(q.guias)} guías: uso el costo del catálogo y ${cop(r.parametros.flete)} de flete. Los pedidos, estados, ventas y pauta sí son los reales. Sube el reporte de órdenes de Dropi (Excel) y quedan exactos.`, q.sin_costo ? ` Hay ${num(q.sin_costo)} guías sin costo en el catálogo: su ganancia sale inflada.` : '') : h('p', { class: 'muted rent-act' }, '✓ Costo y flete reales en todas las guías, tomados del reporte de Dropi.'),
+        cifras(r.tienda, true), bloqueGrafica(r.tienda),
+        h('section', { class: 'rent-seccion' }, h('div', { class: 'res-head' }, h('h2', null, 'Productos activos'), btnTodos), listaP),
+        tablaDias(r.tienda), h('div', { class: 'rent-dos' }, estadoResultados(r.tienda, true), mejorDia(r.tienda))));
+      pintarParam(); if (dlg.open && abierto) pintarProducto();
+    }
+    function montar(root) {
+      ctl = controlTrabajo({ clave: 'rentabilidad', ruta: '/api/rentabilidad/actualizar', texto: 'Actualizar ahora', trabajando: 'Leyendo pedidos de Dropi y pauta de Meta Ads (solo lectura)', cuerpo: () => ({ mes }),
+        alTerminar: () => { aviso('Rentabilidad actualizada.', 'ok'); if (S.tab === 'rentabilidad') cargar(); else if (S.vistas.rentabilidad) S.vistas.rentabilidad.sucia = true; } });
+      const ops = []; let [a, m] = mes.split('-').map(Number); while (ops.length < 12) { ops.push(`${a}-${String(m).padStart(2, '0')}`); if (!--m) { m = 12; a--; } }
+      selMes = h('select', { 'aria-label': 'Mes', class: 'rent-mes', onchange: () => { mes = selMes.value; if (dlg.open) dlg.close(); cargar(); } }, ops.map((o) => h('option', { value: o }, nomMes(o))));
+      panelParam = h('section', { class: 'panel rent-panel', hidden: true }); cont = h('div');
+      const arch = h('input', { type: 'file', accept: '.xlsx', multiple: true, hidden: true, 'aria-label': 'Reporte de órdenes de Dropi', onchange: () => { const l = [...arch.files]; arch.value = ''; if (l.length) subirReporte(l); } });
+      const btnXls = h('button', { type: 'button', class: 'btn', title: 'Reporte de órdenes de Dropi en Excel: pone el costo y el flete reales de cada guía', onclick: () => arch.click() }, 'Subir reporte de Dropi');
+      root.append(h('div', { class: 'view-head' }, h('div', null, h('h1', null, 'Rentabilidad'), h('p', null, 'Lo que de verdad deja la tienda y cada producto, día por día. Se llena sola: Dropi cada hora y Meta Ads en la mañana y en la noche.')),
+        h('div', { class: 'rent-acc' }, selMes, btnXls, arch, h('button', { type: 'button', class: 'btn', onclick: () => { if (panelParam.hidden) abrirParam(); else panelParam.hidden = true; } }, 'Parámetros'), ctl.btn)), ctl.prog, panelParam, cont);
+    }
+    async function cargar() {
+      if (ctrl) ctrl.abort(); ctrl = new AbortController(); const mi = ctrl;
+      if (!datos || datos.mes !== mes) vaciar(cont, h('div', { class: 'skel', style: { height: '260px' } }));
+      let r;
+      try { r = await api('GET', '/api/rentabilidad', { query: { mes }, signal: mi.signal, timeout: 60000 }); } catch (e) {
+        if (mi.signal.aborted) return;
+        vaciar(cont, vacio('No se pudo cargar la rentabilidad', noExiste(e) ? 'Reinicia el motor (Iniciar.bat) para que cargue la versión nueva.' : (errorTexto(e) || 'El motor está ocupado.'), h('button', { type: 'button', class: 'btn', onclick: cargar }, 'Reintentar'))); return;
+      }
+      if (mi.signal.aborted) return; datos = r; pintar();
+    }
+    return { montar, cargar };
+  })();
+
   // ================= Registro de vistas =================
-  const VISTAS = { inicio: Inicio, buscar: Buscador, analizados: Analizados, testeados: Testeados, tiendas: Tiendas };
+  const VISTAS = { inicio: Inicio, buscar: Buscador, analizados: Analizados, testeados: Testeados, tiendas: Tiendas, rentabilidad: Rentabilidad };
 
   // ================= Botones del encabezado =================
   const guia = $('#guia');
