@@ -7,7 +7,7 @@
 <meta name="description" content="Bitácora: catálogo propio de Dropi Colombia para encontrar productos viables.">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/png" href="assets/logo-mintaka.png">
-<link rel="stylesheet" href="assets/app.css?v=31">
+<link rel="stylesheet" href="assets/app.css?v=32">
 </head>
 <body>
 <header class="top">
@@ -22,6 +22,7 @@
       <a role="tab" href="#analizados" data-tab="analizados">Analizados</a>
       <a role="tab" href="#testeados" data-tab="testeados">Testeados</a>
       <a role="tab" href="#tiendas" data-tab="tiendas">Tiendas</a>
+      <a role="tab" href="#rentabilidad" data-tab="rentabilidad">Rentabilidad</a>
     </nav>
     <div class="top-actions">
       <button type="button" class="btn btn-ghost btn-sm" id="btn-actualizar" title="Se actualiza solo: catálogo completo 1 vez al día y novedades cada 15 min mientras la USB esté conectada. Este botón fuerza una actualización completa ahora (≈40 min)." hidden>Actualizar catálogo</button>
@@ -59,6 +60,7 @@
       <li>En el <b>Buscador</b> busca por nombre (aunque esté mal escrito), por ID o <b>por foto</b> (sube, arrastra o pega una imagen con Ctrl+V). Tus filtros quedan guardados; “Restablecer” los devuelve a los de la mentoría.</li>
       <li>En cada producto toca <b>Análisis</b>: llenas la hoja de Leo (o la llena <b>Analizar con Claude</b>), generas los <b>5 ángulos de venta</b> (⟳ cambia uno solo) y abres la <b>calculadora</b> (botón naranja abajo a la derecha).</li>
       <li>Si el producto pasa, toca <b>TESTEO</b>. En <b>Testeados</b> ves lo que de verdad testeaste con tus campañas de Meta Ads: <b>Vendió</b> (compras), <b>Pagos iniciados</b> y gasto; “Actualizar métricas de Meta Ads” las trae de nuevo. En <b>Analizados</b> están los productos que analizaste tú.</li>
+      <li>En <b>Rentabilidad</b> ves lo que de verdad deja la tienda en el mes y, al tocar cada producto, su control diario: CPA de Meta, de guías y real, unidades, ganancia, confirmación, cancelación, devolución y efectividad. Se llena sola.</li>
     </ol>
     <h3>Para tener en cuenta</h3>
     <ul>
@@ -106,6 +108,7 @@
   <section class="view" id="view-analizados" hidden></section>
   <section class="view" id="view-testeados" hidden></section>
   <section class="view" id="view-tiendas" hidden></section>
+  <section class="view" id="view-rentabilidad" hidden></section>
 </main>
 
 <dialog class="ficha" id="ficha" aria-label="Ficha del producto">
@@ -122,6 +125,13 @@
   </div>
 </dialog>
 
+<dialog class="ficha rent-modal" id="rent-modal" aria-label="Rentabilidad del producto">
+  <div class="ficha-wrap">
+    <button type="button" class="ficha-cerrar" id="rent-modal-cerrar" aria-label="Cerrar">×</button>
+    <div id="rent-modal-body"></div>
+  </div>
+</dialog>
+
 <dialog class="ficha analisis" id="analisis" aria-label="Análisis del producto">
   <div class="ficha-wrap">
     <button type="button" class="ficha-cerrar" id="analisis-cerrar" aria-label="Cerrar">×</button>
@@ -135,6 +145,6 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="drop-overlay" id="drop-overlay" hidden><div>Suelta la foto para buscar productos parecidos</div></div>
 
-<script src="assets/app.js?v=31"></script>
+<script src="assets/app.js?v=32"></script>
 </body>
 </html>
