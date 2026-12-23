@@ -926,7 +926,8 @@ dialog.tienda-modal { width: min(920px, calc(100vw - 24px)); }
 .rv-dentro { background: var(--ok-soft); color: var(--ok); } .rv-limite { background: var(--warn-soft); color: #92400e; }
 .rv-fuera { background: var(--bad-soft); color: var(--bad); } .rv-curso { background: #eef2f7; color: #475569; }
 .rg-tip p { margin: 6px 0 0; border-radius: 6px; padding: 3px 8px; font-weight: 700; }
-.rent-tabla td.rent-ver { text-align: left; }
+.rent-tabla td.rent-ver { text-align: left; } .rent-ver .rv { display: table; } .rent-tabla thead tr:nth-child(2) th:nth-child(5) { text-align: left; } .rent-ver .rv + .rv { margin-top: 3px; }
+.rent-zonas { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; } .rent-zonas li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .rent-sen small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .rp-datos i { font-style: normal; } .rpv-dentro i { color: var(--ok); } .rpv-limite i { color: var(--warn); } .rpv-fuera b, .rpv-fuera i { color: var(--bad); }
 .rent-seccion .res-head p { margin: 0; font-size: 13.5px; }

@@ -3554,27 +3554,36 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         h('p', { class: 'muted rg-nota' }, 'Mismo método de tus archivos de Rentabilidad: solo cuenta lo entregado, y las devoluciones se cobran con el flete de la guía. No incluye apps.'));
     }
     const caj = (f) => (d) => (d.caja && d.caja.conocida ? f(d.caja) : null);
+    const CPA_DIA = (d) => (d.cpa_meta != null ? cop(d.cpa_meta) : d.pauta ? 'sin compras' : '—');
     const COLS = [
-      ['Pedidos', [['Entraron', 'pedidos', num], ['Unid.', 'unidades', num], ['Con guía', 'guias', num], ['Entreg.', 'entregados', num]]],
-      ['Pauta', [['Invertido', 'pauta', cop], ['Compras', 'compras_meta', num], ['ROAS', 'roas', dec], ['CPA Meta', 'cpa_meta', cop], ['CPA guías', 'cpa_guia', cop], ['CPA real', 'cpa_real', cop]]],
-      ['¿Cumple?', [['Parámetro del CPA', 'veredicto', null]]],
+      ['Control del CPA', [['Invertido', 'pauta', cop], ['Compras', 'compras_meta', num], ['CPA del día', 'cpa', null], ['CPA del mes', 'acum', null]]],
+      ['Según Tomás', [['Qué hacer', 'hacer', null]]],
       ['Flujo de caja', [['Entró', caj((c) => c.entra), cop], ['Salió', caj((c) => c.pauta + c.devoluciones), cop], ['Quedó', caj((c) => c.neto), cop, 1]]],
+      ['Pedidos', [['Entraron', 'pedidos', num], ['Unid.', 'unidades', num], ['Con guía', 'guias', num], ['Entreg.', 'entregados', num]]],
+      ['Más costos', [['ROAS', 'roas', dec], ['CPA guías', 'cpa_guia', cop], ['CPA real', 'cpa_real', cop]]],
       ['Ganancia', [['Real', 'utilidad', cop, 1], ['Si se entregan', 'si_entregan', cop, 1]]],
     ];
     function tablaDias(g) {
       const val = (d, k) => (typeof k === 'function' ? k(d) : d[k]);
       const celdas = (d) => COLS.flatMap(([, cs]) => cs.map(([, k, f, gan], i) => {
-        if (k === 'veredicto') { const v = d.veredicto; return h('td', { class: 'sep rent-ver' }, v ? h('em', { class: 'rv rv-' + v.estado }, `${ICO[v.estado]} ${v.texto}`) : '—'); }
+        if (k === 'cpa') { const v = d.veredicto; return h('td', null, v ? h('em', { class: 'rv rv-' + v.estado, title: v.texto }, `${ICO[v.estado]} ${CPA_DIA(d)}`) : '—'); }
+        if (k === 'acum') return h('td', null, d.acum ? h('em', { class: 'rv rv-' + d.acum, title: 'Toda la pauta del mes hasta ese día ÷ todas las compras' }, `${ICO[d.acum]} ${d.cpa_acum == null ? 'sin compras' : cop(d.cpa_acum)}`) : '—');
+        if (k === 'hacer') { const l = [].concat(d.hacer || []); return h('td', { class: 'sep rent-ver' }, l.length ? l.map((v) => h('em', { class: 'rv rv-' + v.estado, title: v.porque }, `${ICO[v.estado]} ${v.producto && v.estado !== 'curso' ? v.producto + ': ' + v.texto.charAt(0).toLowerCase() + v.texto.slice(1) : v.texto}`)) : '—'); }
         const x = val(d, k); return h('td', { class: (i ? '' : 'sep ') + (gan && x ? signo(x) : '') }, f(x));
       }));
       const con = g.dias.filter((d) => d.caja && d.caja.conocida); const todos = con.length === g.dias.length; const suma = (k) => g.dias.reduce((a, d) => a + d.caja[k], 0); const p = g.parametros.cpa_meta;
-      const total = { ...g.kpis, veredicto: p ? { estado: p.estado, texto: `Mes: ${p.texto}` } : null, caja: todos && g.dias.length ? { conocida: true, entra: suma('entra'), pauta: suma('pauta'), devoluciones: suma('devoluciones'), neto: suma('neto') } : null };
+      const total = { ...g.kpis, veredicto: p ? { estado: p.estado, texto: `Mes: ${p.texto}` } : null, cpa_acum: g.kpis.cpa_meta, acum: p ? p.estado : null, caja: todos && g.dias.length ? { conocida: true, entra: suma('entra'), pauta: suma('pauta'), devoluciones: suma('devoluciones'), neto: suma('neto') } : null };
+      const base = datos.base.cpa_base, be = n(g.breakeven); const zona = (e, t, x) => h('li', null, h('em', { class: 'rv rv-' + e }, `${ICO[e]} ${t}`), h('span', null, x));
       return h('section', { class: 'panel rent-panel' }, h('h3', null, 'Cuadro diario'),
+        g.kpis.pauta ? h('ul', { class: 'rent-zonas' }, zona('dentro', `Hasta ${cop(base)}`, 'La meta del mes. Aquí se puede subir presupuesto.'),
+          be != null && be > base ? zona('limite', `De ${cop(base)} a ${cop(be)}`, 'Todavía gana, pero poco. Dejar correr sin subir.') : null,
+          zona('fuera', `Más de ${cop(be != null && be > base ? be : base)}`, 'Pasó el breakeven: cada venta deja pérdida.')) : null,
         h('div', { class: 'rent-tabla', tabindex: '0', role: 'region', 'aria-label': 'Cuadro diario' }, h('table', null,
           h('thead', null, h('tr', null, h('th', { rowspan: 2, scope: 'col' }, 'Día'), COLS.map(([t, cs]) => h('th', { colspan: cs.length, class: 'grupo sep' }, t))), h('tr', null, COLS.flatMap(([, cs]) => cs.map(([t], i) => h('th', { scope: 'col', class: i ? null : 'sep' }, t))))),
           h('tbody', null, [...g.dias].reverse().map((d) => h('tr', null, h('th', { scope: 'row' }, dm(d.dia), d.dia === datos.hoy ? h('small', null, ' hoy') : null), celdas(d)))),
           h('tfoot', null, h('tr', null, h('th', { scope: 'row' }, 'Total'), celdas(total))))),
-        h('p', { class: 'muted rg-nota' }, 'Pedidos, pauta y ganancia van por el día en que entró el pedido. El flujo de caja va por el día en que se movió la plata: entra lo que Dropi te deja por cada entrega; salen la pauta y los fletes de devolución. Tomás: el CPA se juzga por el mes completo, no por un día.'),
+        h('p', { class: 'muted rg-nota' }, 'Pedidos, pauta y ganancia van por el día en que entró el pedido. El flujo de caja va por el día en que se movió la plata: entra lo que Dropi te deja por cada entrega; salen la pauta y los fletes de devolución.'),
+        g.kpis.pauta ? h('p', { class: 'muted rg-nota' }, h('b', null, 'Cuándo se actúa (Tomás): '), `por el CPA del mes, no por un día caro. Se apaga con 2 días seguidos sin vender, con el CPA del mes por encima de ${cop(25000)} o del breakeven, o si nunca vendió y llegó al tope. Se pausa con 3 días seguidos entrando menos por entregas que la pauta; eso se mira desde el quinto día.`) : null,
         todos ? null : h('p', { class: 'muted rg-nota' }, h('b', null, 'Flujo de caja sin completar: '), `Dropi no entrega por su conexión la fecha en que se entregó cada guía. Sube el reporte de órdenes y se llenan los días anteriores; desde el ${fmtDia(datos.base.caja_desde)} se llena solo.`));
     }
     // Pedido por pedido, para poder revisar cualquier cuenta
