@@ -229,8 +229,8 @@
       if (S.fallos >= 3) { S.lento = false; alDesconectar(); }
       else if (S.conectado) { S.lento = true; pintarEstado(); }
     }
-    const corriendo = est && ((est.sync && est.sync.corriendo) || (est.fotos && est.fotos.corriendo));
-    const espera = !ok ? (S.fallos < 3 ? 2000 : 3000) : corriendo ? 2500 : 10000;
+    const corriendo = est && ((est.sync && est.sync.corriendo) || (est.ejecutando && est.ejecutando.length));
+    const espera = !ok ? (S.fallos < 3 ? 2000 : 3000) : corriendo ? 2500 : 5000;
     if (!S.conectado) cuentaAtras(espera);
     pollTimer = setTimeout(sondear, document.hidden && S.conectado ? 30000 : espera);
   }
@@ -300,51 +300,37 @@
     usb.dataset.estado = S.lento ? 'ocupada' : 'ok';
     $('#usb-txt').textContent = S.lento ? 'USB ocupada (actualizando)' : 'USB conectada';
     usb.title = S.lento ? 'El motor está ocupado (guardando o actualizando el catálogo) y responde lento. No desconectes la USB.' : 'Estado de tu USB.';
-    // Última actualización
-    const ult = $('#ultima');
-    const hoy = est.ultima_completa && diaBogota(parseFecha(est.ultima_completa) || new Date(0)) === diaBogota();
-    vaciar(ult, 'Última actualización: ',
-      h('span', { class: est.ultima_completa ? (hoy ? 'hoy' : 'viejo') : 'viejo', title: est.ultima_completa ? hace(est.ultima_completa) : '' },
-        est.ultima_completa ? fmtFechaHora(est.ultima_completa) : 'todavía no hay un barrido completo'),
-      est.ultima_completa && !hoy ? ' (no es de hoy)' : '');
+    // 28 dic: qué se está ejecutando ahora en toda la bitácora
+    const sy = est.sync || {}; const completa = !!sy.corriendo && sy.tipo === 'completa';
+    const hoy = !!est.ultima_completa && diaBogota(parseFecha(est.ultima_completa) || new Date(0)) === diaBogota();
+    const corre = Array.isArray(est.ejecutando) ? est.ejecutando : [];
+    const cuando = est.ultima_completa ? 'Catálogo actualizado: ' + fmtFechaHora(est.ultima_completa) : 'Todavía no hay un catálogo completo';
+    vaciar($('#ultima'), corre.length
+      ? h('span', { title: cuando }, 'Ejecutando ahora: ', h('span', { class: 'hoy' }, corre.join(' · ')))
+      : h('span', { title: cuando }, Array.isArray(est.ejecutando) ? 'Nada en ejecución' : cuando));
     const extra = [];
-    if (n(est.activos) != null) extra.push(`${num(est.activos)} productos activos`);
-    if (est.ultima_novedades) extra.push(`novedades ${hace(est.ultima_novedades)}`);
-    if (DEMO) extra.push('MODO DEMO (datos de ejemplo)');
-    $('#meta-extra').textContent = extra.join(' · ');
-    // Avance de la sincronización
-    const sy = est.sync || {}; const fo = est.fotos || {};
-    const box = $('#sync');
-    const fotosCorriendo = !!fo.corriendo && n(fo.total) > 0;
-    box.hidden = !sy.corriendo && !fotosCorriendo;
-    if (sy.corriendo) {
-      const tipo = sy.tipo === 'completa' ? 'Actualizando el catálogo completo' : 'Buscando productos nuevos';
-      $('#sync-titulo').textContent = tipo + '.';
+    if (!hoy && !completa) extra.push(h('span', { class: 'viejo' }, est.ultima_completa ? `Catálogo sin actualizar desde el ${fmtFechaHora(est.ultima_completa)}` : 'Todavía no hay un catálogo completo'));
+    if (DEMO) extra.push(h('span', null, 'MODO DEMO (datos de ejemplo)'));
+    vaciar($('#meta-extra'), ...extra);
+    // Barra de carga: solo mientras se actualiza el catálogo completo
+    $('#sync').hidden = !completa;
+    if (completa) {
+      const pag = n(sy.pagina) || 0; const total = n(sy.paginas) || 0;
+      const pct = total ? Math.min(99, (pag / total) * 100) : null;
+      const falta = n(sy.eta_min);
       const det = [];
-      if (n(sy.pagina) != null) det.push(`Página ${num(sy.pagina)}`);
-      if (n(sy.productos) != null) det.push(`${num(sy.productos)} productos`);
-      if (n(sy.eta_min) != null) det.push(sy.eta_min <= 1 ? 'falta menos de 1 min' : `faltan ~${num(Math.ceil(sy.eta_min))} min`);
-      if (sy.mensaje) det.push(String(sy.mensaje));
-      det.push(est.ultima_completa ? 'Mientras tanto buscas con la data del ' + fmtDia(est.ultima_completa) + '.' : 'Los resultados se irán llenando.');
-      $('#sync-detalle').textContent = det.join(' · ');
-      const bar = $('#sync-bar'); const total = n(est.total_productos) || n(est.activos);
-      let pct = null;
-      if (sy.tipo === 'completa' && total && n(sy.productos) != null) pct = Math.min(99, (sy.productos / total) * 100);
+      if (falta != null) det.push(falta <= 1 ? 'falta menos de 1 min' : `faltan ~${num(Math.ceil(falta))} min`);
+      if (/esperar|Reintentando|Pausando/.test(sy.mensaje || '')) det.push(String(sy.mensaje));
+      $('#sync-titulo').textContent = 'Actualizando el catálogo' + (pct == null ? '' : `: ${Math.floor(pct)} %`);
+      $('#sync-detalle').textContent = det.length ? '· ' + det.join(' · ') : '';
+      const bar = $('#sync-bar');
       bar.parentElement.classList.toggle('indeterminado', pct == null);
       bar.style.width = pct == null ? '' : pct.toFixed(1) + '%';
-    } else if (fotosCorriendo) {
-      $('#sync-titulo').textContent = 'Procesando fotos para la búsqueda por imagen.';
-      $('#sync-detalle').textContent = 'Puedes usar la bitácora con normalidad.';
-      const bar = $('#sync-bar'); bar.parentElement.classList.remove('indeterminado');
-      bar.style.width = Math.min(100, (fo.procesadas / fo.total) * 100).toFixed(1) + '%';
     }
-    const ff = $('#sync-fotos');
-    ff.hidden = !(sy.corriendo && fotosCorriendo);
-    if (!ff.hidden) ff.textContent = `Fotos procesadas: ${num(fo.procesadas)} de ${num(fo.total)} (${Math.floor((fo.procesadas / fo.total) * 100)} %)`;
     $('#aviso-login').hidden = !est.necesita_login;
     $('#btn-pausar').hidden = !sy.corriendo;
     $('#btn-novedades').hidden = !!sy.corriendo || !!est.necesita_login;
-    const ba = $('#btn-actualizar'); const completa = !!sy.corriendo && sy.tipo === 'completa';
+    const ba = $('#btn-actualizar');
     ba.hidden = !!est.necesita_login; ba.disabled = completa; ba.textContent = completa ? 'Actualizando catálogo…' : 'Actualizar catálogo';
   }
 
