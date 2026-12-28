@@ -631,6 +631,23 @@
       pintarRes();
       return h('div', { class: 'campo' }, titulo, det);
     }
+    // Insignia: casillas que se combinan. f.insignia va separado por comas; vacío = Todos (también los que no tienen insignia).
+    function casillasInsignia() {
+      const elegidas = () => String(f.insignia || '').split(',').filter(Boolean);
+      const cajas = [['', 'Todos'], ...INSIGNIAS].map(([k, t]) => {
+        const cb = h('input', { type: 'checkbox' });
+        cb.addEventListener('change', () => {
+          const e = elegidas().filter((x) => x !== k);
+          f.insignia = k ? (cb.checked ? [...e, k] : e).sort().join(',') : '';
+          pintar(); cambiar();
+        });
+        return { k, cb, el: h('label', { class: 'check', title: k ? `Solo proveedores con insignia ${t}` : 'Incluye los que no tienen insignia' }, cb, h('span', null, t)) };
+      });
+      const pintar = () => { const e = elegidas(); cajas.forEach(({ k, cb }) => { cb.checked = k ? e.includes(k) : !e.length; }); };
+      pintar();
+      return h('div', { role: 'group', 'aria-label': 'Insignia', style: { fontSize: '12.5px', fontWeight: '600', color: 'var(--ink-2)', marginBottom: '12px' } },
+        'Insignia', h('div', { style: { fontWeight: '400' } }, cajas.map((c) => c.el)));
+    }
     function restablecer() {
       const q = f.q;
       f = { ...limpioF(), q, proveedor: '' };
@@ -663,7 +680,7 @@
         h('div', { class: 'fila2' }, campo('Costo desde', inp('costo_min', { placeholder: '$' })), campo('Costo hasta', inp('costo_max', { placeholder: '$' }))),
         h('div', { class: 'fila2' }, campo('Sugerido desde', inp('sug_min', { placeholder: '$' })), campo('Sugerido hasta', inp('sug_max', { placeholder: '$' }))),
         h('div', { class: 'fila2' }, campo('Margen mínimo %', inp('margen_min', { max: '99', placeholder: '0' })), campo('Stock mínimo', inp('stock_min'))),
-        h('div', { class: 'fila2' }, campo('Prov. por foto ≤', inp('prov_max', { min: '1', placeholder: 'Todos' })), campo('Insignia', sel('insignia', [['', 'Cualquiera'], ...INSIGNIAS]))),
+        h('div', { class: 'fila2' }, campo('Prov. por foto ≤', inp('prov_max', { min: '1', placeholder: 'Todos' })), casillasInsignia()),
         h('div', { class: 'fila2' }, campo('Solo nuevos (días)', inp('nuevos_dias', { min: '1', placeholder: 'Todos' })),
           campo('Días bajando stock ≥', sel('dias_bajando_min', Array.from({ length: 8 }, (_, i) => [String(i), i ? `${i} de 7` : 'Cualquiera'])))),
         h('div', { class: 'fila2' }, campo('Unidades bajadas 7 d ≥', inp('mov_min', { placeholder: '0' })), campo('Analizado', sel('analizado', [['', 'Todos'], ['si', 'Sí'], ['no', 'No']]))),
