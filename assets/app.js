@@ -1140,6 +1140,20 @@
   $('#ficha').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
   $('#ficha').addEventListener('close', () => { if (fichaCtrl) fichaCtrl.abort(); });
 
+  // 28 dic: las páginas de afuera se abren en Google Chrome aunque la bitácora esté en Brave (en Brave TikTok no carga).
+  // Las abre el motor; si no puede, se abren en este mismo navegador.
+  const EN_CHROME = !navigator.brave && /Chrome\//.test(navigator.userAgent) && !/Edg\/|OPR\//.test(navigator.userAgent);
+  function abrirFuera(url) {
+    const aqui = () => { window.open(url, '_blank', 'noopener'); };
+    if (EN_CHROME || REMOTO || DEMO) { aqui(); return; }
+    api('POST', '/api/abrir', { body: { url }, timeout: 4000 }).catch(aqui);
+  }
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || EN_CHROME || REMOTO || DEMO) return;
+    const a = e.target.closest && e.target.closest('a[target="_blank"]');
+    if (!a || !/^https?:/i.test(a.href) || new URL(a.href).origin === location.origin) return;
+    e.preventDefault(); abrirFuera(a.href);
+  });
   function enlacesBusqueda(p) {
     const nombre = String(p.nombre || '').replace(/\s+/g, ' ').trim();
     const corto = nombre.split(' ').slice(0, 6).join(' ');
@@ -1448,8 +1462,8 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
   function abrirClaude(prompt) {
     copiarTexto(prompt);
     const url = 'https://claude.ai/new?q=' + encodeURIComponent(prompt);
-    if (url.length <= 6000) { window.open(url, '_blank', 'noopener'); aviso('Abrí Claude con el prompt. También quedó copiado por si lo necesitas.', 'ok'); }
-    else { window.open('https://claude.ai/new', '_blank', 'noopener'); aviso('El prompt es largo: quedó copiado. Pégalo en Claude con Ctrl+V.', 'ok'); }
+    if (url.length <= 6000) { abrirFuera(url); aviso('Abrí Claude con el prompt. También quedó copiado por si lo necesitas.', 'ok'); }
+    else { abrirFuera('https://claude.ai/new'); aviso('El prompt es largo: quedó copiado. Pégalo en Claude con Ctrl+V.', 'ok'); }
   }
   async function marcarTesteo(p) {
     try {
@@ -1978,7 +1992,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
           h('a', { class: 'btn', href: DROPI_PRODUCTO(p.id), target: '_blank', rel: 'noopener noreferrer' }, 'Ver en Dropi ↗'),
           estadoG)),
       iaMsg,
-      n(p.dias_seguidos) != null ? bloqueViables(p) : null,
+      n(p.dias_seguidos) != null && !p.volver && !p.ya_elegido ? bloqueViables(p) : null, // 28 dic: si llegó desde los viables de otro, ya está elegido
       h('div', { class: 'an-top' },
         h('div', null, galeriaGrande(p), enlacesBusqueda(p), bloqueStock(p.id, false, p.costo)),
         h('div', null,
@@ -2911,7 +2925,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
             h('h3', null, `${i + 1}. ${nc.necesidad || 'Necesidad'}`),
             h('div', { class: 'nec-prueba' }, dato('Quién compra', nc.quien_compra), dato('Qué dolor resuelve', nc.dolor), dato('Por qué se vende', nc.por_que_se_vende),
               ev.length ? h('p', { class: 'nec-dato muted' }, 'Prueba: ', ev.map((e, j) => [j ? ' · ' : '', h('a', { href: '#', onclick: (x) => { x.preventDefault(); abrirAnalisis(e.id, e); } }, String(e.nombre || e.id)), ` (${num(e.unidades)} u. en ${num(e.dias_seguidos)} días)`])) : null),
-            cands.length ? h('div', { class: 'grid grid-5' }, cands.map((it, j) => tarjetaInicio({ ...it, nota: [it.por_que_cumple ? `Por qué cumple: ${it.por_que_cumple}` : '', it.pauta_revisada ? 'No encontramos tiendas pautándolo a landing.' : 'Falta revisar si alguien lo pauta.'].filter(Boolean).join(' · ') }, j + 1, false)))
+            cands.length ? h('div', { class: 'grid grid-5' }, cands.map((it, j) => tarjetaInicio({ ...it, ya_elegido: true, nota: [it.por_que_cumple ? `Por qué cumple: ${it.por_que_cumple}` : '', it.pauta_revisada ? 'No encontramos tiendas pautándolo a landing.' : 'Falta revisar si alguien lo pauta.'].filter(Boolean).join(' · ') }, j + 1, false)))
               : h('p', { class: 'muted' }, 'Ningún producto del catálogo pasó los filtros para esta necesidad.'));
         }) : h('p', { class: 'muted' }, 'No salió ninguna necesidad clara con esos filtros.'),
         rech.length ? h('details', { class: 'lista-det' }, h('summary', null, `${num(rech.length)} descartados`), h('ul', null, rech.map((x) => h('li', null, `${x.nombre || x.producto_id}: ${x.motivo}`)))) : null));
@@ -2934,7 +2948,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
                 h('p', { class: 'nec-dato muted' }, 'Prueba: ', nc.producto_anuncio ? `${nc.producto_anuncio} · ` : '', nc.anunciante ? `${nc.anunciante}` : 'anuncio',
                   nc.anuncio_desde ? `, activo desde ${fmtDia(nc.anuncio_desde)}` : '', ' · ',
                   urlSegura(nc.anuncio_url) ? h('a', { href: urlSegura(nc.anuncio_url), target: '_blank', rel: 'noopener' }, 'ver anuncio') : 'sin enlace')),
-              cands.length ? h('div', { class: 'grid grid-5' }, cands.map((it, j) => tarjetaInicio({ ...it, nota: it.por_que_cumple ? `Por qué cumple: ${it.por_que_cumple}` : it.nota }, j + 1, false)))
+              cands.length ? h('div', { class: 'grid grid-5' }, cands.map((it, j) => tarjetaInicio({ ...it, ya_elegido: true, nota: it.por_que_cumple ? `Por qué cumple: ${it.por_que_cumple}` : it.nota }, j + 1, false)))
                 : h('p', { class: 'muted' }, 'Ningún producto del catálogo pasó los filtros para esta necesidad.'));
           }));
         return;
@@ -2942,12 +2956,13 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       vaciar(bAn,
         h('div', { class: 'inicio-head' }, h('h2', null, 'Viables por biblioteca de anuncios')),
         h('p', { class: 'muted inicio-sub' }, a.dia ? `Análisis de anuncios del ${fmtDia(a.dia)}.` : 'Productos del catálogo parecidos a los que ya se venden (anuncios con 8+ días) y que nadie pauta. Salen del análisis de mercado que pegas arriba.'),
-        items.length ? h('div', { class: 'grid grid-5' }, items.map((it, i) => tarjetaInicio(it, i + 1, false)))
+        items.length ? h('div', { class: 'grid grid-5' }, items.map((it, i) => tarjetaInicio({ ...it, ya_elegido: true }, i + 1, false)))
           : vacio('Aún no hay análisis de anuncios hoy', 'Toca «Análisis de mercado · biblioteca de anuncios» arriba y luego «Pegar resultado»: los 5 que guardes quedan aquí.'));
     }
     function tarjetaInicio(it, idx, preliminar, conStock) {
       const p = it && it.producto && typeof it.producto === 'object' ? { ...it.producto } : { ...(it || {}) };
       if (p.id == null && it && it.producto_id != null) p.id = it.producto_id;
+      if (it && it.ya_elegido) p.ya_elegido = true;
       const A = { ...(analisisLocal(p.id) || {}), ...datosAnalisis(it && it.analisis), ...(it && it.producto ? datosAnalisis(p.analisis) : {}) };
       const lineas = [['Qué es', A.que_es], ['A quién', A.quien_compra], ['Cómo se vende', A.como_se_vende], ['Por qué', A.por_que_compra]];
       const tiene = lineas.some(([, v]) => v);
@@ -3154,7 +3169,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
         analizar.disabled = true;
         try { await api('POST', '/api/tiendas/elegir', { body: { dia, i, clave: x.clave, producto_id: c.producto_id } }); } catch (e) { aviso(errorTexto(e), 'error'); }
         analizar.disabled = false;
-        abrirAnalisis(c.producto_id, { id: c.producto_id, nombre: c.nombre, imagen_url: c.imagen_url });
+        abrirAnalisis(c.producto_id, { id: c.producto_id, nombre: c.nombre, imagen_url: c.imagen_url, ya_elegido: true });
       });
       const pauta = 'https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=CO&media_type=all&search_type=keyword_unordered&q=' + encodeURIComponent(c.nombre_generico || c.nombre || '');
       return h('div', { class: 'tienda-mcand' },
@@ -3686,7 +3701,7 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
     try {
       const r = await api('GET', '/api/login');
       const u = r && urlSegura(r.url);
-      if (u) window.open(u, '_blank', 'noopener'); else aviso('El motor abrió la página de Dropi en tu navegador.');
+      if (u) abrirFuera(u); else aviso('El motor abrió la página de Dropi en tu navegador.');
     } catch (e) { const m = errorTexto(e); if (m) aviso(m, 'error'); }
   });
   $('#btn-novedades').addEventListener('click', buscarNovedades);
