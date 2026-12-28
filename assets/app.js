@@ -2255,13 +2255,13 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       const x = izq + i * paso + (paso - bw) / 2; const v = vals[i];
       const [, mm, dd] = String(d.fecha || '').slice(0, 10).split('-');
       const etiqueta = dd && mm ? `${dd}/${mm}` : '';
-      const tip = `${etiqueta}: ${v == null ? 'sin dato' : 'vendió ' + num(v) + (v === 1 ? ' unidad' : ' unidades')}${n(d.stock) != null ? ` · stock ${num(d.stock)}` : ''}`;
+      const tip = `${etiqueta}: ${v == null ? 'sin dato' : 'vendió ' + num(v) + (v === 1 ? ' unidad' : ' unidades')}${d.estimado && v != null ? ' (estimado)' : ''}${n(d.stock) != null ? ` · stock ${num(d.stock)}` : ''}`;
       if (v == null) {
         kids.push(s('rect', { x, y: top + ch * 0.35, width: bw, height: ch * 0.65, rx: 3, class: 'g-sin' }, s('title', null, tip)),
           s('text', { x: x + bw / 2, y: top + ch * 0.35 - 3, class: 'g-num g-sin-t', 'text-anchor': 'middle' }, mini ? '—' : 'sin dato'));
       } else {
         const hh = Math.max(1.5, (v / max) * ch);
-        kids.push(s('rect', { x, y: top + ch - hh, width: bw, height: hh, rx: 3, class: v > 0 ? 'g-bar g-baja' : 'g-bar' }, s('title', null, tip)),
+        kids.push(s('rect', { x, y: top + ch - hh, width: bw, height: hh, rx: 3, class: v > 0 ? 'g-bar g-baja' : 'g-bar', ...(d.estimado ? { style: 'opacity:.4' } : {}) }, s('title', null, tip)),
           s('text', { x: x + bw / 2, y: top + ch - hh - 3, class: 'g-num', 'text-anchor': 'middle' }, mini && v >= 10000 ? `${Math.round(v / 1000)}k` : num(v)));
       }
       kids.push(s('text', { x: x + bw / 2, y: H - (mini ? 4 : 6), class: 'g-x', 'text-anchor': 'middle' }, etiqueta));
@@ -2291,7 +2291,8 @@ Los números van sin puntos ni signos. "producto_id" es el ID de Dropi.`;
       vaciar(caja, mini ? null : h('h3', null, TIT_STOCK), graficaStock(dias, mini),
         h('p', { class: 'g-pie' }, b > 0 ? ['Vendió ', h('b', null, num(b)), b === 1 ? ' unidad' : ' unidades', ' en 8 días'] : 'No vendió en estos 8 días',
           r && r.simulado ? h('span', { class: 'muted' }, ' (demo)') : null),
-        b > 0 && pr ? h('p', { class: 'muted g-fact', style: { fontSize: '11.5px', margin: '2px 0 0' } }, `Facturación aprox. ${cop(b * pr)} (a precio proveedor)`) : null);
+        b > 0 && pr ? h('p', { class: 'muted g-fact', style: { fontSize: '11.5px', margin: '2px 0 0' } }, `Facturación aprox. ${cop(b * pr)} (a precio proveedor)`) : null,
+        dias.some((d) => d.estimado && n(d.bajada) > 0) ? h('p', { class: 'muted', style: { fontSize: '11.5px', margin: '2px 0 0' } }, 'Barras claras: días sin actualizar (estimado)') : null);
     }).catch((e) => {
       vaciar(caja, mini ? null : h('h3', null, TIT_STOCK),
         h('p', { class: 'muted g-pie' }, noExiste(e) ? 'Gráfica de stock: aún no disponible en tu motor.' : (errorTexto(e) || 'No se pudo cargar el stock.')));
